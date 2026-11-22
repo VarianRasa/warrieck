@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+dart format --output=none --set-exit-if-changed lib test tool
+dart run tool/check_source_limits.dart
+dart run tool/check_complexity.dart
+dart run tool/check_agent_docs.dart
+flutter analyze
+flutter test --concurrency=4

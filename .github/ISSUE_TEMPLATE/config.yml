@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Firebase setup and support notes
+    url: https://github.com/VarianRasa/warrieck/blob/master/FIREBASE_SETUP.md
+    about: Review platform configuration and Firebase troubleshooting before reporting setup issues.

@@ -1,0 +1,686 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../constants/constants.dart';
+import '../main.dart' show wakelockService;
+import '../models/workout_history.dart';
+import '../providers/workout_history_provider.dart';
+import '../timer/timer_engine.dart';
+import '../timer/timer_session_controller.dart';
+import '../widgets/app_page_shell.dart';
+import '../widgets/save_timer_dialog.dart';
+import '../widgets/saved_timers_dropdown.dart';
+import '../widgets/section_header.dart';
+import '../widgets/time_picker_widget.dart';
+import '../widgets/timer_completion_dialog.dart';
+import '../widgets/timer_controls.dart';
+import '../widgets/timer_display.dart';
+import '../widgets/timer_setup_actions.dart';
+import '../theme/app_theme.dart';
+
+class StandaloneTimerScreen extends ConsumerStatefulWidget {
+  final TimerMode mode;
+  final String savedTimerType;
+  final DateTime Function()? timerNow;
+
+  const StandaloneTimerScreen({
+    super.key,
+    required this.mode,
+    required this.savedTimerType,
+    this.timerNow,
+  });
+
+  @override
+  ConsumerState<StandaloneTimerScreen> createState() =>
+      _StandaloneTimerScreenState();
+}
+
+class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
+    with WidgetsBindingObserver {
+  DateTime _now() => widget.timerNow?.call() ?? DateTime.now();
+  int _minutes = 1;
+  int _seconds = 0;
+  int _rounds = 1;
+  int _workMinutes = 0;
+  int _workSeconds = 20;
+  int _restMinutes = 0;
+  int _restSeconds = 10;
+  bool _noTimeCap = false;
+  bool _isTimerMode = false;
+  bool _terminalHandled = false;
+  TimerSessionController? _controller;
+  DateTime? _startedAt;
+  AudioPlayer? _audioPlayer;
+  SharedPreferencesTimerStateStore? _timerStore;
+  bool _restoreAttempted = false;
+
+  List<int> get _minutesOptions => List<int>.generate(61, (index) => index);
+  List<int> get _secondsOptions => List<int>.generate(60, (index) => index);
+  List<int> get _roundOptions => List<int>.generate(20, (index) => index + 1);
+
+  String get _title => switch (widget.mode) {
+    TimerMode.amrap => 'AMRAP',
+    TimerMode.forTime => 'FOR TIME',
+    TimerMode.tabata => 'TABATA',
+    TimerMode.emom => 'EMOM',
+  };
+
+  Color _accent(BuildContext context) => switch (widget.mode) {
+    TimerMode.amrap => context.workoutColors.amrap,
+    TimerMode.forTime => context.workoutColors.forTime,
+    TimerMode.tabata => context.workoutColors.tabata,
+    TimerMode.emom => context.workoutColors.emom,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_restoreSavedSession());
+    if (widget.mode == TimerMode.tabata) {
+      _rounds = 8;
+    } else if (widget.mode == TimerMode.emom) {
+      _rounds = 10;
+      _minutes = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _disposeController();
+    _audioPlayer?.dispose();
+    unawaited(wakelockService.disableAfterSession());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_controller?.onAppResumed() ?? Future<void>.value());
+    }
+  }
+
+  Future<void> _restoreSavedSession() async {
+    if (_restoreAttempted) return;
+    _restoreAttempted = true;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final store = SharedPreferencesTimerStateStore(
+        preferences,
+        key: 'active_timer:${widget.mode.name}',
+      );
+      final persisted = await store.read();
+      final savedPlan = await store.readPlan();
+      if (!mounted || persisted == null || savedPlan == null) {
+        if (persisted != null && savedPlan == null) await store.clear();
+        return;
+      }
+      if (persisted.isTerminal) {
+        await store.clear();
+        return;
+      }
+      _timerStore = store;
+      final controller = TimerSessionController(
+        TimerEngine(savedPlan),
+        store: store,
+        now: _now,
+      );
+      _controller = controller;
+      _startedAt = persisted.startedAt;
+      _terminalHandled = false;
+      controller.addListener(_onControllerChanged);
+      await controller.restore();
+      if (mounted) setState(() => _isTimerMode = true);
+    } on TimerPlanValidationException catch (error) {
+      _showError(error.message);
+    } on Object catch (error) {
+      debugPrint('Error restoring standalone timer: $error');
+    }
+  }
+
+  TimerPlan _buildPlan() {
+    final duration = Duration(minutes: _minutes, seconds: _seconds);
+    return switch (widget.mode) {
+      TimerMode.amrap => TimerPlan(mode: TimerMode.amrap, duration: duration),
+      TimerMode.forTime => TimerPlan(
+        mode: TimerMode.forTime,
+        duration: _noTimeCap ? Duration.zero : duration,
+      ),
+      TimerMode.tabata => TimerPlan(
+        mode: TimerMode.tabata,
+        rounds: _rounds,
+        workTime: Duration(minutes: _workMinutes, seconds: _workSeconds),
+        restTime: Duration(minutes: _restMinutes, seconds: _restSeconds),
+      ),
+      TimerMode.emom => TimerPlan(
+        mode: TimerMode.emom,
+        rounds: _rounds,
+        intervalTime: duration,
+      ),
+    };
+  }
+
+  Future<void> _startSession() async {
+    try {
+      final plan = _buildPlan();
+      _disposeController();
+      _terminalHandled = false;
+      final preferences = await SharedPreferences.getInstance();
+      _timerStore = SharedPreferencesTimerStateStore(
+        preferences,
+        key: 'active_timer:${widget.mode.name}',
+      );
+      final controller = TimerSessionController(
+        TimerEngine(plan),
+        store: _timerStore,
+        now: _now,
+      );
+      _startedAt = _now();
+      controller.addListener(_onControllerChanged);
+      _controller = controller;
+      setState(() => _isTimerMode = true);
+      await wakelockService.enableForSession();
+      await controller.start();
+    } on TimerPlanValidationException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  Future<void> _resumeOrStart() async {
+    final controller = _controller;
+    if (controller == null) {
+      await _startSession();
+      return;
+    }
+    if (controller.state.status == TimerSessionStatus.paused) {
+      await controller.resume();
+    } else if (controller.state.status == TimerSessionStatus.ready) {
+      await controller.start();
+    }
+    await wakelockService.enableForSession();
+  }
+
+  Future<void> _pauseSession() async {
+    await _controller?.pause();
+    await wakelockService.disableAfterSession();
+  }
+
+  Future<void> _finishSession() async {
+    await _controller?.finish();
+  }
+
+  Future<void> _resetSession() async {
+    await _controller?.reset();
+    await wakelockService.disableAfterSession();
+    _disposeController();
+    if (!mounted) return;
+    setState(() {
+      _isTimerMode = false;
+      _terminalHandled = false;
+    });
+  }
+
+  void _disposeController() {
+    final controller = _controller;
+    if (controller == null) return;
+    controller.removeListener(_onControllerChanged);
+    controller.dispose();
+    _controller = null;
+    _timerStore = null;
+  }
+
+  void _onControllerChanged() {
+    final controller = _controller;
+    if (!mounted || controller == null) return;
+    setState(() {});
+    if (!controller.state.isTerminal || _terminalHandled) return;
+    _terminalHandled = true;
+    unawaited(_handleTerminal(controller.state));
+  }
+
+  Future<void> _handleTerminal(TimerState state) async {
+    await wakelockService.disableAfterSession();
+    try {
+      await (_audioPlayer ??= AudioPlayer()).play(
+        AssetSource('sounds/timer_end.mp3'),
+      );
+    } catch (_) {
+      // Audio is a cue, not a reason to lose a completed session.
+    }
+    final plan = _buildPlan();
+    final isCompleted = state.status == TimerSessionStatus.completed;
+    final history = WorkoutHistory(
+      workoutId: 'standalone:${widget.mode.name}',
+      workoutName: _title,
+      workoutType: widget.mode.name,
+      workoutSnapshot: {
+        'mode': widget.mode.name,
+        'duration': plan.duration.inSeconds,
+        'rounds': plan.rounds,
+        'workTime': plan.workTime.inSeconds,
+        'restTime': plan.restTime.inSeconds,
+        'intervalTime': plan.intervalTime.inSeconds,
+      },
+      completedAt: DateTime.now(),
+      startedAt: state.startedAt ?? _startedAt,
+      duration: state.elapsed.inSeconds,
+      totalRounds: state.completedRounds,
+      status: isCompleted
+          ? WorkoutHistoryStatus.completed
+          : WorkoutHistoryStatus.finishedEarly,
+      score: {
+        'elapsedSeconds': state.elapsed.inSeconds,
+        'remainingSeconds': state.remaining?.inSeconds,
+      },
+    );
+    await ref.read(workoutHistoryProvider.notifier).addHistoryEntry(history);
+    if (!mounted) return;
+    final action = await showTimerCompletionDialog(
+      context,
+      title: '$_title selesai',
+      message:
+          '${isCompleted ? 'Sesi selesai' : 'Sesi dihentikan'} dalam ${_formatTime(state.elapsed.inSeconds)}.',
+    );
+    if (!mounted || action == null) return;
+    await _controller?.clearPersistedState();
+    if (action == TimerCompletionAction.restart) {
+      await _resetSession();
+      await _startSession();
+    } else {
+      await _resetSession();
+    }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _loadSavedTimer(Map<String, dynamic> settings) {
+    int value(Object? raw, int fallback) {
+      if (raw is int) return raw;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw?.toString() ?? '') ?? fallback;
+    }
+
+    setState(() {
+      _minutes = value(settings['minutes'], _minutes);
+      _seconds = value(settings['seconds'], _seconds);
+      _rounds = value(settings['rounds'], _rounds).clamp(1, 20);
+      _workMinutes = value(settings['workMinutes'], _workMinutes);
+      _workSeconds = value(settings['workSeconds'], _workSeconds);
+      _restMinutes = value(settings['restMinutes'], _restMinutes);
+      _restSeconds = value(settings['restSeconds'], _restSeconds);
+    });
+  }
+
+  void _showSaveTimerDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => SaveTimerDialog(
+        type: widget.savedTimerType,
+        settings: {
+          'minutes': _minutes,
+          'seconds': _seconds,
+          'rounds': _rounds,
+          'workMinutes': _workMinutes,
+          'workSeconds': _workSeconds,
+          'restMinutes': _restMinutes,
+          'restSeconds': _restSeconds,
+        },
+      ),
+    );
+  }
+
+  String _formatTime(int seconds) {
+    final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
+    final remaining = (seconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$remaining';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_title),
+        actions: [
+          IconButton(
+            tooltip: 'Save timer',
+            icon: const Icon(Icons.bookmark_add),
+            onPressed: _showSaveTimerDialog,
+          ),
+          SavedTimersDropdown(
+            type: widget.savedTimerType,
+            onTimerSelected: (timer) => _loadSavedTimer(timer.settings),
+          ),
+        ],
+      ),
+      body: TimerPageShell(
+        child: _isTimerMode ? _buildTimerView() : _buildSetupView(),
+      ),
+    );
+  }
+
+  Widget _buildSetupView() {
+    final accent = _accent(context);
+    return AppPageShell(
+      scrollable: false,
+      maxWidth: AppTheme.formMaxWidth,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'Build your $_title',
+            subtitle: _subtitle,
+            icon: _icon,
+          ),
+          const SizedBox(height: AppTheme.spacing24),
+          TimerDisplay(
+            time: _setupDisplay,
+            label: _setupLabel,
+            supportingText: _setupSupportingText,
+            accentColor: accent,
+            icon: _icon,
+            prominent: false,
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          _buildSettingsCard(),
+          const SizedBox(height: AppTheme.spacing24),
+          TimerSetupActions(
+            onReset: _resetConfiguration,
+            onStart: _startSession,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettingsCard() {
+    final theme = Theme.of(context);
+    switch (widget.mode) {
+      case TimerMode.amrap:
+        return _durationCard(
+          'Time limit',
+          _minutes,
+          _seconds,
+          (minutes) {
+            setState(() => _minutes = minutes);
+          },
+          (seconds) {
+            setState(() => _seconds = seconds);
+          },
+        );
+      case TimerMode.forTime:
+        return Column(
+          children: [
+            Card.outlined(
+              child: CheckboxListTile(
+                value: _noTimeCap,
+                title: const Text('No time cap'),
+                subtitle: const Text('Count up until you choose to finish.'),
+                onChanged: (value) =>
+                    setState(() => _noTimeCap = value ?? false),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacing12),
+            _durationCard(
+              'Time cap',
+              _minutes,
+              _seconds,
+              (minutes) {
+                setState(() => _minutes = minutes);
+              },
+              (seconds) {
+                setState(() => _seconds = seconds);
+              },
+              enabled: !_noTimeCap,
+            ),
+          ],
+        );
+      case TimerMode.tabata:
+        return Column(
+          children: [
+            _roundCard(theme),
+            const SizedBox(height: AppTheme.spacing12),
+            _durationCard(
+              'Work interval',
+              _workMinutes,
+              _workSeconds,
+              (value) {
+                setState(() => _workMinutes = value);
+              },
+              (value) {
+                setState(() => _workSeconds = value);
+              },
+            ),
+            const SizedBox(height: AppTheme.spacing12),
+            _durationCard(
+              'Rest interval',
+              _restMinutes,
+              _restSeconds,
+              (value) {
+                setState(() => _restMinutes = value);
+              },
+              (value) {
+                setState(() => _restSeconds = value);
+              },
+            ),
+          ],
+        );
+      case TimerMode.emom:
+        return Column(
+          children: [
+            _roundCard(theme),
+            const SizedBox(height: AppTheme.spacing12),
+            _durationCard(
+              'Interval',
+              _minutes,
+              _seconds,
+              (minutes) {
+                setState(() => _minutes = minutes);
+              },
+              (seconds) {
+                setState(() => _seconds = seconds);
+              },
+            ),
+          ],
+        );
+    }
+  }
+
+  Widget _roundCard(ThemeData theme) {
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spacing16),
+        child: Row(
+          children: [
+            Expanded(
+              child: TimePicker(
+                label: 'Rounds',
+                options: _roundOptions,
+                selectedValue: _rounds,
+                onSelectedItemChanged: (value) =>
+                    setState(() => _rounds = value),
+              ),
+            ),
+            const SizedBox(width: AppTheme.controlGap),
+            Expanded(
+              child: Text(
+                'Repeat the interval with consistent effort.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _durationCard(
+    String title,
+    int minutes,
+    int seconds,
+    ValueChanged<int> onMinutesChanged,
+    ValueChanged<int> onSecondsChanged, {
+    bool enabled = true,
+  }) {
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spacing16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppTheme.spacing12),
+            Row(
+              children: [
+                Expanded(
+                  child: TimePicker(
+                    enabled: enabled,
+                    label: 'Minutes',
+                    options: _minutesOptions,
+                    selectedValue: minutes,
+                    onSelectedItemChanged: onMinutesChanged,
+                  ),
+                ),
+                const SizedBox(width: AppTheme.controlGap),
+                Expanded(
+                  child: TimePicker(
+                    enabled: enabled,
+                    label: 'Seconds',
+                    options: _secondsOptions,
+                    selectedValue: seconds,
+                    onSelectedItemChanged: onSecondsChanged,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimerView() {
+    final controller = _controller;
+    final state = controller?.state ?? TimerState.ready();
+    final remaining = state.remaining?.inSeconds ?? 0;
+    final display = widget.mode == TimerMode.forTime && _noTimeCap
+        ? _formatTime(state.elapsed.inSeconds)
+        : (state.remaining == null && state.status == TimerSessionStatus.ready
+              ? _setupDisplay
+              : _formatTime(remaining));
+    final isRunning = state.status == TimerSessionStatus.running;
+    final isComplete = state.isTerminal;
+    return AppPageShell(
+      scrollable: false,
+      maxWidth: AppTheme.formMaxWidth,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: '$_title in progress',
+            subtitle: isRunning
+                ? 'Stay steady and keep your rhythm.'
+                : (isComplete
+                      ? 'Session complete.'
+                      : 'Paused — resume when ready.'),
+            icon: isRunning ? Icons.play_arrow : Icons.pause_circle_outline,
+          ),
+          const SizedBox(height: AppTheme.spacing24),
+          TimerDisplay(
+            time: display,
+            label: isComplete ? 'COMPLETE' : (isRunning ? 'GO' : 'PAUSED'),
+            supportingText: _supportingText(state),
+            accentColor: _accent(context),
+            icon: isRunning ? Icons.play_arrow : Icons.pause,
+          ),
+          const SizedBox(height: AppTheme.spacing24),
+          TimerControls(
+            isRunning: isRunning,
+            isComplete: isComplete,
+            onStart: _resumeOrStart,
+            onPause: _pauseSession,
+            onFinish: _finishSession,
+            canFinish: !isComplete,
+            onReset: _resetSession,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String get _setupDisplay {
+    if (widget.mode == TimerMode.forTime && _noTimeCap) return '∞';
+    if (widget.mode == TimerMode.tabata) {
+      return _formatTime(_workMinutes * 60 + _workSeconds);
+    }
+    return _formatTime(_minutes * 60 + _seconds);
+  }
+
+  String get _setupLabel => switch (widget.mode) {
+    TimerMode.amrap => 'READY TO TRAIN',
+    TimerMode.forTime => _noTimeCap ? 'NO TIME CAP' : 'READY TO TRAIN',
+    TimerMode.tabata => 'WORK INTERVAL',
+    TimerMode.emom => 'TIME PER ROUND',
+  };
+
+  String get _setupSupportingText => switch (widget.mode) {
+    TimerMode.amrap => 'As many rounds and reps as possible',
+    TimerMode.forTime => 'Complete the workout as fast as possible',
+    TimerMode.tabata => '$_rounds rounds • work and rest intervals',
+    TimerMode.emom => '$_rounds rounds • repeat each interval',
+  };
+
+  String get _subtitle => switch (widget.mode) {
+    TimerMode.amrap => 'Set a focused time window and keep moving.',
+    TimerMode.forTime => 'Choose a cap or train without a time limit.',
+    TimerMode.tabata => 'Alternate focused work with intentional recovery.',
+    TimerMode.emom => 'Repeat a precise interval for every round.',
+  };
+
+  IconData get _icon => switch (widget.mode) {
+    TimerMode.amrap => Icons.timer,
+    TimerMode.forTime => Icons.speed,
+    TimerMode.tabata => Icons.fitness_center,
+    TimerMode.emom => Icons.update,
+  };
+
+  String _supportingText(TimerState state) {
+    if (widget.mode == TimerMode.tabata) {
+      return '${state.phase == TimerPhase.work ? 'Work' : 'Rest'} • Round ${state.currentRound} of $_rounds';
+    }
+    if (widget.mode == TimerMode.emom) {
+      return 'Round ${state.currentRound} of $_rounds';
+    }
+    return 'Elapsed ${_formatTime(state.elapsed.inSeconds)}';
+  }
+
+  Future<void> _resetConfiguration() async {
+    await _resetSession();
+    if (!mounted) return;
+    setState(() {
+      _minutes = widget.mode == TimerMode.emom ? 1 : 0;
+      _seconds = 0;
+      _rounds = widget.mode == TimerMode.tabata
+          ? 8
+          : (widget.mode == TimerMode.emom ? 10 : 1);
+      _workMinutes = 0;
+      _workSeconds = 20;
+      _restMinutes = 0;
+      _restSeconds = 10;
+      _noTimeCap = false;
+    });
+  }
+}

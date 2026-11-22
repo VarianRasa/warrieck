@@ -1,0 +1,25 @@
+name: Question
+description: Ask a usage or setup question.
+title: "[Question]: "
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+      description: Include what you tried and the result, but remove secrets and personal data.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - iOS
+        - Web
+        - Windows
+        - macOS
+        - Linux
+        - Development setup
+    validations:
+      required: true

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "100645250968",
+    "project_id": "warrieck-timer",
+    "storage_bucket": "warrieck-timer.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:100645250968:android:8cf377109aa89e520d2ded",
+        "android_client_info": {
+          "package_name": "com.example.warrieck"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAyPzr8u3FncQUl6KN1M3WS5UFEEAAUDo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,51 @@
+name: Manual quality checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.21.0, pinned commit
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Check Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test tool
+
+      - name: Enforce source file and debt-marker limits
+        run: dart run tool/check_source_limits.dart
+
+      - name: Enforce cyclomatic complexity limit
+        run: dart run tool/check_complexity.dart
+
+      - name: Validate agent guide
+        run: dart run tool/check_agent_docs.dart
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run tests and record coverage
+        shell: bash
+        run: |
+          start_time=$(date +%s)
+          flutter test --coverage --concurrency=4
+          duration=$(( $(date +%s) - start_time ))
+          echo "Flutter test suite duration: ${duration}s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce application coverage floor
+        run: dart run tool/check_coverage.dart

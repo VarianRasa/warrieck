@@ -1,0 +1,199 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/exercise.dart';
+import '../models/workout_validation.dart';
+import 'package:uuid/uuid.dart';
+import '../constants/constants.dart';
+import '../widgets/app_page_shell.dart';
+
+class AddExerciseScreen extends ConsumerStatefulWidget {
+  final Exercise? initialExercise;
+  final Function(Exercise) onSave;
+
+  const AddExerciseScreen({
+    super.key,
+    this.initialExercise,
+    required this.onSave,
+  });
+
+  @override
+  ConsumerState<AddExerciseScreen> createState() => _AddExerciseScreenState();
+}
+
+class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _descriptionController;
+  late bool _isTimed;
+  late final TextEditingController _repsController;
+  late final TextEditingController _setsController;
+  late final TextEditingController _durationController;
+
+  @override
+  void initState() {
+    super.initState();
+    final exercise = widget.initialExercise;
+    _nameController = TextEditingController(text: exercise?.name ?? '');
+    _descriptionController = TextEditingController(
+      text: exercise?.description ?? '',
+    );
+    _isTimed = exercise?.isTimed ?? false;
+    _repsController = TextEditingController(text: '${exercise?.reps ?? 0}');
+    _setsController = TextEditingController(text: '${exercise?.sets ?? 1}');
+    _durationController = TextEditingController(
+      text: '${exercise?.duration ?? 0}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    _repsController.dispose();
+    _setsController.dispose();
+    _durationController.dispose();
+    super.dispose();
+  }
+
+  void _saveExercise() {
+    if (!_formKey.currentState!.validate()) return;
+
+    final exercise = Exercise(
+      id: widget.initialExercise?.id ?? const Uuid().v4(),
+      name: _nameController.text.trim(),
+      description: _descriptionController.text.trim(),
+      isTimed: _isTimed,
+      reps: int.parse(_repsController.text.trim()),
+      sets: int.parse(_setsController.text.trim()),
+      duration: int.parse(_durationController.text.trim()),
+    );
+    try {
+      WorkoutValidator.validateExercise(exercise);
+      widget.onSave(exercise);
+      Navigator.pop(context);
+    } on WorkoutValidationException catch (error) {
+      _showValidationError(error.message);
+    }
+  }
+
+  void _showValidationError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= AppTheme.breakpointExpanded;
+    final isTablet = screenWidth > 600 && screenWidth <= 1200;
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          'Add Exercise',
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontSize: isDesktop
+                ? AppTheme.spacing24
+                : (isTablet ? AppTheme.spacing20 : AppTheme.spacing16),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: AppPageShell(
+        maxWidth: AppTheme.formMaxWidth,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(labelText: 'Exercise Name'),
+                style: theme.textTheme.bodyLarge,
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter an exercise name';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppTheme.spacing16),
+              TextFormField(
+                controller: _descriptionController,
+                decoration: const InputDecoration(labelText: 'Description'),
+                style: theme.textTheme.bodyLarge,
+                maxLines: 3,
+              ),
+              const SizedBox(height: AppTheme.spacing24),
+              SwitchListTile(
+                title: const Text('Timed Exercise'),
+                value: _isTimed,
+                onChanged: (bool value) {
+                  setState(() {
+                    _isTimed = value;
+                  });
+                },
+              ),
+              const SizedBox(height: AppTheme.spacing16),
+              if (!_isTimed) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _repsController,
+                        decoration: const InputDecoration(labelText: 'Reps'),
+                        keyboardType: TextInputType.number,
+                        validator: (value) => WorkoutValidator.integerField(
+                          value,
+                          label: 'Reps',
+                          minimum: 0,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppTheme.spacing16),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _setsController,
+                        decoration: const InputDecoration(labelText: 'Sets'),
+                        keyboardType: TextInputType.number,
+                        validator: (value) => WorkoutValidator.integerField(
+                          value,
+                          label: 'Sets',
+                          minimum: 1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                TextFormField(
+                  controller: _durationController,
+                  decoration: const InputDecoration(
+                    labelText: 'Duration (seconds)',
+                  ),
+                  keyboardType: TextInputType.number,
+                  validator: (value) => WorkoutValidator.integerField(
+                    value,
+                    label: 'Duration',
+                    minimum: 1,
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppTheme.spacing48),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _saveExercise,
+                  child: const Text('Add Exercise'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
