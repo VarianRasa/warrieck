@@ -2,13 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Applies the "keep screen on" preference through `wakelock_plus`.
+///
+/// Persistence is deliberately left to callers that go through
+/// `SettingsService`/`BackendService.persistLocalSettings`, so timestamps
+/// and sync queueing stay consistent. This service only tracks whether
+/// the global preference is on and drives the platform wakelock.
 class WakelockService {
   static final WakelockService _instance = WakelockService._internal();
 
-  // Kunci untuk menyimpan pengaturan di SharedPreferences
   static const String _keepScreenOnKey = 'keep_screen_on';
 
-  // Status saat ini
   bool _isEnabled = false;
 
   factory WakelockService() {
@@ -17,67 +21,44 @@ class WakelockService {
 
   WakelockService._internal();
 
-  // Inisialisasi service dan muat pengaturan dari SharedPreferences
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _isEnabled = prefs.getBool(_keepScreenOnKey) ?? false;
-
-      // Terapkan pengaturan yang disimpan
-      if (!kIsWeb) {
-        if (_isEnabled) {
-          await WakelockPlus.enable();
-          debugPrint('Wakelock enabled on app start');
-        } else {
-          await WakelockPlus.disable();
-          debugPrint('Wakelock disabled on app start');
-        }
+      if (_isEnabled) {
+        await WakelockPlus.enable();
+        debugPrint('Wakelock enabled on app start');
+      } else {
+        await WakelockPlus.disable();
+        debugPrint('Wakelock disabled on app start');
       }
     } catch (e) {
       debugPrint('Error initializing wakelock service: $e');
     }
   }
 
-  // Dapatkan status saat ini
   bool get isEnabled => _isEnabled;
 
-  // Aktifkan wakelock (layar tetap menyala)
   Future<void> enable() async {
     try {
-      if (!kIsWeb) {
-        await WakelockPlus.enable();
-      }
+      await WakelockPlus.enable();
       _isEnabled = true;
-
-      // Simpan pengaturan
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keepScreenOnKey, true);
-
       debugPrint('Wakelock enabled');
     } catch (e) {
       debugPrint('Error enabling wakelock: $e');
     }
   }
 
-  // Nonaktifkan wakelock (biarkan layar mati secara normal)
   Future<void> disable() async {
     try {
-      if (!kIsWeb) {
-        await WakelockPlus.disable();
-      }
+      await WakelockPlus.disable();
       _isEnabled = false;
-
-      // Simpan pengaturan
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keepScreenOnKey, false);
-
       debugPrint('Wakelock disabled');
     } catch (e) {
       debugPrint('Error disabling wakelock: $e');
     }
   }
 
-  // Toggle status wakelock
   Future<bool> toggle() async {
     if (_isEnabled) {
       await disable();
@@ -87,23 +68,22 @@ class WakelockService {
     return _isEnabled;
   }
 
-  // Aktifkan wakelock hanya untuk sesi tertentu (misalnya selama workout)
+  /// Enables the wakelock for one workout session without changing the
+  /// global preference.
   Future<void> enableForSession() async {
     try {
-      if (!kIsWeb) {
-        await WakelockPlus.enable();
-      }
+      await WakelockPlus.enable();
       debugPrint('Wakelock enabled for session');
     } catch (e) {
       debugPrint('Error enabling wakelock for session: $e');
     }
   }
 
-  // Nonaktifkan wakelock setelah sesi selesai
+  /// Releases a session wakelock unless the global preference keeps the
+  /// screen on.
   Future<void> disableAfterSession() async {
     try {
-      // Jika pengaturan global tidak aktif, matikan wakelock
-      if (!_isEnabled && !kIsWeb) {
+      if (!_isEnabled) {
         await WakelockPlus.disable();
         debugPrint('Wakelock disabled after session');
       } else {

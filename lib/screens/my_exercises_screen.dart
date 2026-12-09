@@ -61,6 +61,7 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
     },
     {'quote': 'Make sweat your best accessory.', 'author': 'Unknown'},
   ];
+  final TextEditingController _searchController = TextEditingController();
   String _workoutQuery = '';
   WorkoutListFilter _workoutFilter = WorkoutListFilter.all;
 
@@ -82,7 +83,24 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
   @override
   void dispose() {
     _timer?.cancel(); // Cancel the timer to prevent memory leaks
+    _searchController.dispose();
     super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _workoutQuery = '');
+  }
+
+  void _startWorkout(Workout workout) {
+    ref.read(workoutRetentionProvider.notifier).recordRecent(workout.id);
+    final typeParam = switch (workout.type) {
+      WorkoutType.amrap => 'amrap',
+      WorkoutType.forTime => 'fortime',
+      WorkoutType.tabata => 'tabata',
+      WorkoutType.emom => 'emom',
+    };
+    context.push('/workout-timer?id=${workout.id}&type=$typeParam');
   }
 
   @override
@@ -288,6 +306,7 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
               ],
             ),
             TextField(
+              controller: _searchController,
               decoration: InputDecoration(
                 labelText: 'Search workouts',
                 hintText: 'Name, description, category, or timer type',
@@ -297,7 +316,7 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                     : IconButton(
                         tooltip: 'Clear search',
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _workoutQuery = ''),
+                        onPressed: _clearSearch,
                       ),
               ),
               onChanged: (value) => setState(() => _workoutQuery = value),
@@ -321,7 +340,26 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
             SizedBox(height: padding),
             workoutsAsyncValue.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, stack) => Center(child: Text('Error: $err')),
+              error: (err, stack) => Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, size: 48),
+                    const SizedBox(height: AppTheme.spacing8),
+                    Text(
+                      'Gagal memuat workout: $err',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: AppTheme.spacing8),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          ref.read(workoutProvider.notifier).loadWorkouts(),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Coba lagi'),
+                    ),
+                  ],
+                ),
+              ),
               data: (workouts) {
                 final filteredWorkouts = filterWorkouts(
                   workouts: workouts,
@@ -389,10 +427,13 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                           ),
                           const SizedBox(height: AppTheme.spacing8),
                           TextButton(
-                            onPressed: () => setState(() {
-                              _workoutQuery = '';
-                              _workoutFilter = WorkoutListFilter.all;
-                            }),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _workoutQuery = '';
+                                _workoutFilter = WorkoutListFilter.all;
+                              });
+                            },
                             child: const Text('Show all workouts'),
                           ),
                         ],
@@ -637,6 +678,8 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                       children: [
                         Text(
                           workout.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodyLarge
                               ?.copyWith(
                                 fontWeight: FontWeight.bold,
@@ -675,6 +718,11 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
+                    tooltip: 'Start workout',
+                    icon: const Icon(Icons.play_arrow),
+                    onPressed: () => _startWorkout(workout),
+                  ),
+                  IconButton(
                     tooltip: isFavorite ? 'Remove favorite' : 'Add favorite',
                     icon: Icon(
                       isFavorite ? Icons.favorite : Icons.favorite_border,
@@ -686,9 +734,25 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                   IconButton(
                     tooltip: 'Duplicate workout',
                     icon: const Icon(Icons.copy),
-                    onPressed: () => ref
-                        .read(workoutProvider.notifier)
-                        .duplicateWorkout(workout.id),
+                    onPressed: () async {
+                      try {
+                        await ref
+                            .read(workoutProvider.notifier)
+                            .duplicateWorkout(workout.id);
+                        if (!context.mounted) return;
+                        setState(() => _workoutFilter = WorkoutListFilter.all);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('"${workout.name}" diduplikasi'),
+                          ),
+                        );
+                      } on Object catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Gagal menduplikasi: $error')),
+                        );
+                      }
+                    },
                   ),
                   IconButton(
                     tooltip: 'Edit workout',
@@ -707,10 +771,16 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                         confirmLabel: 'Delete',
                         destructive: true,
                       );
-                      if (confirmed && context.mounted) {
-                        ref
+                      if (!confirmed || !context.mounted) return;
+                      try {
+                        await ref
                             .read(workoutProvider.notifier)
                             .deleteWorkout(workout.id);
+                      } on Object catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Gagal menghapus: $error')),
+                        );
                       }
                     },
                   ),

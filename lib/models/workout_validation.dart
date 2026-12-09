@@ -25,6 +25,11 @@ class WorkoutValidator {
     if (exercise.reps < 0) {
       throw const WorkoutValidationException('Reps cannot be negative.');
     }
+    if (!exercise.isTimed && exercise.reps < 1) {
+      throw const WorkoutValidationException(
+        'Rep-based exercises need at least 1 rep.',
+      );
+    }
     if (exercise.sets < 1) {
       throw const WorkoutValidationException('Sets must be at least 1.');
     }

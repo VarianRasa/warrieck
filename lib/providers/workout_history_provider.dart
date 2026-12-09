@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,11 @@ import '../services/sync_queue.dart';
 
 const String _historyKey = 'workout_history';
 const String _deletedHistoryKey = 'deleted_workout_history';
+
+/// Raw history records that failed to parse, preserved verbatim (see the
+/// matching quarantine in `workout_provider.dart`) so a single corrupt entry
+/// is never silently overwritten and lost on load.
+const String quarantinedHistoryKey = 'workout_history_corrupt_v1';
 
 final workoutHistoryProvider =
     StateNotifierProvider<
@@ -47,9 +53,9 @@ class WorkoutHistoryNotifier
           )
           .toList();
       final deletedIds = SyncQueue.readIds(prefs, _deletedHistoryKey);
-      final visibleLocal = localHistory
-          .where((entry) => !deletedIds.contains(entry.id))
-          .toList();
+      final visibleLocal =
+          localHistory.where((entry) => !deletedIds.contains(entry.id)).toList()
+            ..sort((a, b) => b.completedAt.compareTo(a.completedAt));
       state = AsyncValue.data(visibleLocal);
       await _saveHistory(visibleLocal, prefs: prefs);
     } catch (error, stackTrace) {
@@ -70,17 +76,29 @@ class WorkoutHistoryNotifier
 
   List<WorkoutHistory> _readLocalHistory(SharedPreferences prefs) {
     final historyJson = prefs.getStringList(_historyKey) ?? [];
-    return historyJson
+    final corrupt = <String>[];
+    final parsed = historyJson
         .map((json) {
           try {
             return WorkoutHistory.fromJson(jsonDecode(json));
           } catch (error) {
             debugPrint('Error parsing workout history: $error');
+            corrupt.add(json);
             return null;
           }
         })
         .whereType<WorkoutHistory>()
         .toList();
+    if (corrupt.isNotEmpty) _quarantineCorrupt(prefs, corrupt);
+    return parsed;
+  }
+
+  void _quarantineCorrupt(SharedPreferences prefs, List<String> corrupt) {
+    final existing = prefs.getStringList(quarantinedHistoryKey) ?? const [];
+    final merged = <String>{...existing, ...corrupt};
+    if (merged.length != existing.length) {
+      unawaited(prefs.setStringList(quarantinedHistoryKey, merged.toList()));
+    }
   }
 
   Future<void> _saveHistory(
@@ -132,7 +150,8 @@ class WorkoutHistoryNotifier
       }
     } catch (error, stackTrace) {
       debugPrint('Error adding workout history: $error');
-      state = AsyncValue.error(error, stackTrace);
+      if (!state.hasValue) state = AsyncValue.error(error, stackTrace);
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
@@ -169,7 +188,8 @@ class WorkoutHistoryNotifier
       }
     } catch (error, stackTrace) {
       debugPrint('Error deleting workout history: $error');
-      state = AsyncValue.error(error, stackTrace);
+      if (!state.hasValue) state = AsyncValue.error(error, stackTrace);
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
@@ -208,7 +228,8 @@ class WorkoutHistoryNotifier
       }
     } catch (error, stackTrace) {
       debugPrint('Error clearing workout history: $error');
-      state = AsyncValue.error(error, stackTrace);
+      if (!state.hasValue) state = AsyncValue.error(error, stackTrace);
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 }

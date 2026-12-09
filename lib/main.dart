@@ -26,35 +26,55 @@ final wakelockService = WakelockService();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  tz.initializeTimeZones(); // Inisialisasi timezone
+  tz.initializeTimeZones(); // Inisialisasi timezone database
+
+  // Setup callbacks untuk navigasi dari notifikasi sebelum init agar tap
+  // yang datang sangat awal tidak hilang. Izin notifikasi TIDAK diminta
+  // di sini: startup tanpa prompt; izin diminta dengan rationale saat
+  // pengguna mengaktifkan reminder di Settings.
+  notificationService.onNotificationTap = (payload) {
+    _navigateToPayload(payload ?? '/');
+  };
+
+  notificationService.onActionTap = (actionId, payload) {
+    if (actionId != NotificationService.startWorkoutActionId) return;
+    _navigateToPayload(payload ?? '/');
+  };
 
   // Firebase bersifat optional: aplikasi tetap dapat berjalan dengan data lokal
   // jika konfigurasi platform belum tersedia atau perangkat sedang offline.
   await BackendService().initialize();
 
-  // Inisialisasi services
+  // Inisialisasi services (termasuk timezone lokal yang benar)
   await notificationService.init();
-  await notificationService.requestNotificationPermissions();
   await notificationService.restoreScheduledReminders();
 
   // Inisialisasi wakelock service
   await wakelockService.init();
 
-  // Setup callbacks untuk navigasi dari notifikasi
-  notificationService.onNotificationTap = (payload) {
-    final context = navigatorKey.currentContext;
-    if (context == null) return;
-    GoRouter.of(context).go(payload ?? '/');
-  };
-
-  notificationService.onActionTap = (actionId, payload) {
-    if (actionId != NotificationService.startWorkoutActionId) return;
-    final context = navigatorKey.currentContext;
-    if (context == null) return;
-    GoRouter.of(context).go(payload ?? '/');
-  };
-
   runApp(const ProviderScope(child: MyApp()));
+
+  // Tap pada notifikasi saat app mati (cold start) tidak memicu callback
+  // di atas; baca payload peluncuran dan navigasikan setelah frame pertama.
+  await _handleLaunchPayload();
+}
+
+void _navigateToPayload(String payload) {
+  final context = navigatorKey.currentContext;
+  if (context == null) return;
+  GoRouter.of(context).go(payload);
+}
+
+Future<void> _handleLaunchPayload() async {
+  final payload = await notificationService.consumeLaunchPayload();
+  if (payload == null) return;
+  for (var attempt = 0; attempt < 30; attempt++) {
+    if (navigatorKey.currentContext != null) {
+      _navigateToPayload(payload);
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
 }
 
 class MyApp extends ConsumerWidget {

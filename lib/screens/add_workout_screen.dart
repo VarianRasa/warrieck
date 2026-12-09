@@ -94,6 +94,10 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
     text: '60',
   );
 
+  bool _saving = false;
+  bool _allowPop = false;
+  late String _initialSnapshot;
+
   // Workout category
   WorkoutCategory _selectedCategory = WorkoutCategory.custom;
   final List<Map<String, dynamic>> _categories = [
@@ -176,7 +180,30 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
 
     // Add listener to description controller for live preview
     _descriptionController.addListener(_onDescriptionChanged);
+    _initialSnapshot = _snapshot();
   }
+
+  String _snapshot() {
+    return <String>[
+      _nameController.text,
+      _descriptionController.text,
+      _workoutType?.name ?? '',
+      _selectedCategory.name,
+      _selectedIconName,
+      _selectedColor.toARGB32().toString(),
+      _useCustomTimerSettings.toString(),
+      _durationController.text,
+      _transitionTimeController.text,
+      _restBetweenExerciseController.text,
+      _roundsController.text,
+      _workTimeController.text,
+      _restTimeController.text,
+      _intervalTimeController.text,
+      _exercises.map((exercise) => exercise.toJson().toString()).join('|'),
+    ].join('\n');
+  }
+
+  bool get _hasUnsavedChanges => _snapshot() != _initialSnapshot;
 
   void _onDescriptionChanged() {
     if (mounted) {
@@ -216,46 +243,43 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
   }
 
   void _removeExercise(int index) {
+    final removed = _exercises[index];
     setState(() {
       _exercises.removeAt(index);
     });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${removed.name} dihapus'),
+        action: SnackBarAction(
+          label: 'URUNGKAN',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              final at = index.clamp(0, _exercises.length);
+              _exercises.insert(at, removed);
+            });
+          },
+        ),
+      ),
+    );
   }
 
-  void _editWorkout(Workout workout) {
-    // Isi form dengan data workout yang akan diedit
-    _nameController.text = workout.name;
-    _descriptionController.text = workout.description;
+  void _moveExercise(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _exercises.length) return;
+    setState(() {
+      final exercise = _exercises.removeAt(index);
+      _exercises.insert(target, exercise);
+    });
+  }
 
-    // Mapping enum ke string dropdown yang konsisten
-    // Pastikan nilai yang di-set ke _selectedWorkoutType persis sama dengan item di dropdown
-    _workoutType = workout.type;
-
-    _selectedIconName = workout.iconName;
-    _selectedColor = Color(workout.colorValue);
-    _exercises = List.from(
-      workout.exercises,
-    ); // Gunakan List.from untuk membuat copy baru
-    _selectedCategory = workout.category;
-    _durationController.text = workout.duration.toString();
-    _transitionTimeController.text = workout.transitionTime.toString();
-    _restBetweenExerciseController.text = workout.restBetweenExercise
-        .toString();
-    _roundsController.text = workout.rounds.toString();
-    _workTimeController.text = workout.workTime.toString();
-    _restTimeController.text = workout.restTime.toString();
-    _intervalTimeController.text = workout.intervalTime.toString();
-    _useCustomTimerSettings =
-        workout.type == WorkoutType.tabata || workout.type == WorkoutType.emom;
-
-    // Untuk workout type tertentu, isi nilai timer
-    if (workout.type == WorkoutType.tabata) {
-      _workTimeController.text = workout.workTime.toString();
-      _restTimeController.text = workout.restTime.toString();
-    } else if (workout.type == WorkoutType.emom) {
-      _intervalTimeController.text = workout.intervalTime.toString();
-    }
-
-    setState(() {});
+  String _workoutTypeLabel(WorkoutType type) {
+    return switch (type) {
+      WorkoutType.amrap => 'AMRAP',
+      WorkoutType.forTime => 'FOR TIME',
+      WorkoutType.tabata => 'TABATA',
+      WorkoutType.emom => 'EMOM',
+    };
   }
 
   void _onWorkoutTypeChanged(WorkoutType? value) {
@@ -346,6 +370,7 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
                 ? 'Time Limit (seconds)'
                 : 'Time Cap (seconds, 0 = no cap)',
             minimum: _workoutType == WorkoutType.amrap ? 1 : 0,
+            maximum: 86400,
           ),
         ],
 
@@ -357,18 +382,21 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
               controller: _workTimeController,
               label: 'Work Time (seconds)',
               minimum: 1,
+              maximum: 3600,
             ),
             const SizedBox(height: 16),
             _buildNumberInputField(
               controller: _restTimeController,
               label: 'Rest Time (seconds)',
               minimum: 1,
+              maximum: 3600,
             ),
             const SizedBox(height: 16),
             _buildNumberInputField(
               controller: _roundsController,
               label: 'Number of Rounds',
               minimum: 1,
+              maximum: 999,
             ),
           ],
 
@@ -378,12 +406,14 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
               controller: _intervalTimeController,
               label: 'Interval Time (seconds)',
               minimum: 1,
+              maximum: 3600,
             ),
             const SizedBox(height: 16),
             _buildNumberInputField(
               controller: _roundsController,
               label: 'Number of Rounds',
               minimum: 1,
+              maximum: 999,
             ),
           ],
         ],
@@ -401,317 +431,342 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
         ? AppTheme.pagePaddingExpanded
         : (isTablet ? AppTheme.pagePaddingMedium : AppTheme.pagePaddingCompact);
 
-    // Jika ada workoutToEdit, isi form dengan data tersebut
-    if (widget.workoutToEdit != null && _nameController.text.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _editWorkout(widget.workoutToEdit!);
-      });
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.workoutToEdit == null
-              ? 'Add Workout Routine'
-              : 'Edit Workout Routine',
-          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        elevation: 0,
-      ),
-      body: AppPageShell(
-        maxWidth: AppTheme.formMaxWidth,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Workout Type',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                  fontWeight: FontWeight.w700,
-                ),
+    // The form is populated once in initState. Refilling it here would wipe
+    // edits whenever the name field happened to be cleared.
+    return PopScope(
+      canPop: _allowPop || !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final navigator = Navigator.of(context);
+        final discard = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Buang perubahan?'),
+            content: const Text('Perubahan yang belum disimpan akan hilang.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Tetap di sini'),
               ),
-              const SizedBox(height: 16),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: DropdownButtonFormField<WorkoutType>(
-                      initialValue: _workoutType,
-                      decoration: const InputDecoration(),
-                      items: _workoutTypes.map((WorkoutType type) {
-                        return DropdownMenuItem<WorkoutType>(
-                          value: type,
-                          child: Text(
-                            type
-                                .toString()
-                                .split('.')
-                                .last, // Display enum value as string
-                            style: textTheme.bodyLarge,
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Buang'),
+              ),
+            ],
+          ),
+        );
+        if (discard == true && mounted) {
+          setState(() => _allowPop = true);
+          navigator.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.workoutToEdit == null
+                ? 'Add Workout Routine'
+                : 'Edit Workout Routine',
+            style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          elevation: 0,
+        ),
+        body: AppPageShell(
+          maxWidth: AppTheme.formMaxWidth,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Workout Type',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: DropdownButtonFormField<WorkoutType>(
+                        initialValue: _workoutType,
+                        decoration: const InputDecoration(),
+                        items: _workoutTypes.map((WorkoutType type) {
+                          return DropdownMenuItem<WorkoutType>(
+                            value: type,
+                            child: Text(
+                              _workoutTypeLabel(type),
+                              style: textTheme.bodyLarge,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: _onWorkoutTypeChanged,
+                        validator: (value) {
+                          if (value == null) {
+                            return 'Please select a workout type';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Icon selection button
+                    Expanded(
+                      flex: 1,
+                      child: Semantics(
+                        button: true,
+                        label: 'Choose workout icon',
+                        child: OutlinedButton(
+                          onPressed: () => _showIconPicker(context),
+                          child: Icon(
+                            IconsMap.get(_selectedIconName),
+                            color: _selectedColor,
+                            size: 28,
                           ),
-                        );
-                      }).toList(),
-                      onChanged: _onWorkoutTypeChanged,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: padding),
+                Text(
+                  'Workout Category',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Category selection
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: _categories.map((category) {
+                      final value = category['value'] as WorkoutCategory;
+                      return Padding(
+                        padding: const EdgeInsets.only(
+                          right: AppTheme.spacing8,
+                        ),
+                        child: ChoiceChip(
+                          avatar: Icon(category['icon'] as IconData),
+                          label: Text(category['name'] as String),
+                          selected: _selectedCategory == value,
+                          onSelected: (_) {
+                            setState(() => _selectedCategory = value);
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+
+                SizedBox(height: padding),
+                Text(
+                  'Workout Details',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _nameController,
+                  maxLength: 80,
+                  decoration: const InputDecoration(labelText: 'Workout Name'),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter a workout name';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      controller: _descriptionController,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                        helperText:
+                            'Supports basic formatting: **bold**, *italic*, - bullet points',
+                      ),
+                      maxLines: 5,
+                      maxLength: 2000,
                       validator: (value) {
-                        if (value == null) {
-                          return 'Please select a workout type';
+                        if (value == null || value.isEmpty) {
+                          return 'Please enter a description';
                         }
                         return null;
                       },
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Icon selection button
-                  Expanded(
-                    flex: 1,
-                    child: Semantics(
-                      button: true,
-                      label: 'Choose workout icon',
-                      child: OutlinedButton(
-                        onPressed: () => _showIconPicker(context),
-                        child: Icon(
-                          IconsMap.get(_selectedIconName),
-                          color: _selectedColor,
-                          size: 28,
+                    if (_descriptionController.text.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Preview:',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: padding),
-              Text(
-                'Workout Category',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Category selection
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: _categories.map((category) {
-                    final value = category['value'] as WorkoutCategory;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: AppTheme.spacing8),
-                      child: ChoiceChip(
-                        avatar: Icon(category['icon'] as IconData),
-                        label: Text(category['name'] as String),
-                        selected: _selectedCategory == value,
-                        onSelected: (_) {
-                          setState(() => _selectedCategory = value);
-                        },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-
-              SizedBox(height: padding),
-              Text(
-                'Workout Details',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Workout Name'),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter a workout name';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    controller: _descriptionController,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      helperText:
-                          'Supports basic formatting: **bold**, *italic*, - bullet points',
-                    ),
-                    maxLines: 5,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Please enter a description';
-                      }
-                      return null;
-                    },
-                  ),
-                  if (_descriptionController.text.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Preview:',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    _buildPreviewSection(),
+                      const SizedBox(height: 4),
+                      _buildPreviewSection(),
+                    ],
                   ],
-                ],
-              ),
-              SizedBox(height: padding),
-
-              _buildTimerSettings(),
-
-              // Rest/Transition Settings
-              Text(
-                'Timing Between Exercises',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
-              const SizedBox(height: AppTheme.spacing16),
-              _buildNumberInputField(
-                controller: _transitionTimeController,
-                label: 'Transition Time (seconds)',
-                minimum: 0,
-              ),
-              const SizedBox(height: AppTheme.spacing16),
-              _buildRestBetweenExercise(),
-              SizedBox(height: padding),
+                SizedBox(height: padding),
 
-              Text(
-                'Exercises',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: AppTheme.spacing12,
-                runSpacing: AppTheme.spacing8,
-                children: [
-                  Text('Exercises', style: textTheme.titleMedium),
-                  FilledButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => AddExerciseScreen(
-                            onSave: (exercise) {
-                              setState(() {
-                                _exercises.add(exercise);
-                              });
-                            },
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add Exercise'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Conditional rendering for exercises
-              _buildExerciseList(),
-              const SizedBox(height: 48),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () async {
-                    if (_formKey.currentState!.validate()) {
-                      if (_exercises.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please add at least one exercise'),
-                          ),
-                        );
-                        return;
-                      }
+                _buildTimerSettings(),
 
-                      final workoutNotifier = ref.read(
-                        workoutProvider.notifier,
-                      );
-
-                      final parsedValues = <String, int?>{
-                        'duration': int.tryParse(_durationController.text),
-                        'rounds': int.tryParse(_roundsController.text),
-                        'workTime': int.tryParse(_workTimeController.text),
-                        'restTime': int.tryParse(_restTimeController.text),
-                        'intervalTime': int.tryParse(
-                          _intervalTimeController.text,
-                        ),
-                        'transitionTime': int.tryParse(
-                          _transitionTimeController.text,
-                        ),
-                        'restBetweenExercise': int.tryParse(
-                          _restBetweenExerciseController.text,
-                        ),
-                      };
-                      if (parsedValues.values.any((value) => value == null)) {
-                        _showValidationError(
-                          'Please enter valid timing values.',
-                        );
-                        return;
-                      }
-
-                      final workout = Workout(
-                        id: widget.workoutToEdit?.id ?? const Uuid().v4(),
-                        name: _nameController.text.trim(),
-                        description: _descriptionController.text.trim(),
-                        type: _workoutType!,
-                        exercises: List<Exercise>.from(_exercises),
-                        duration: parsedValues['duration']!,
-                        rounds: parsedValues['rounds']!,
-                        workTime: parsedValues['workTime']!,
-                        restTime: parsedValues['restTime']!,
-                        intervalTime: parsedValues['intervalTime']!,
-                        iconName: _selectedIconName,
-                        colorValue: _selectedColor.toARGB32(),
-                        category: _selectedCategory,
-                        transitionTime: parsedValues['transitionTime']!,
-                        restBetweenExercise:
-                            parsedValues['restBetweenExercise']!,
-                      );
-
-                      try {
-                        WorkoutValidator.validateWorkout(workout);
-                        if (widget.workoutToEdit == null) {
-                          await workoutNotifier.addWorkout(workout);
-                        } else {
-                          await workoutNotifier.updateWorkout(workout);
-                        }
-                      } on WorkoutValidationException catch (error) {
-                        _showValidationError(error.message);
-                        return;
-                      }
-
-                      if (context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    }
-                  },
-                  child: Text(
-                    widget.workoutToEdit == null
-                        ? 'Save Workout'
-                        : 'Save Changes',
+                // Rest/Transition Settings
+                Text(
+                  'Timing Between Exercises',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: AppTheme.spacing16),
+                _buildNumberInputField(
+                  controller: _transitionTimeController,
+                  label: 'Transition Time (seconds)',
+                  minimum: 0,
+                ),
+                const SizedBox(height: AppTheme.spacing16),
+                _buildRestBetweenExercise(),
+                SizedBox(height: padding),
+
+                Text(
+                  'Exercises',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppTheme.spacing12,
+                  runSpacing: AppTheme.spacing8,
+                  children: [
+                    Text('Exercises', style: textTheme.titleMedium),
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => AddExerciseScreen(
+                              onSave: (exercise) {
+                                setState(() {
+                                  _exercises.add(exercise);
+                                });
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Exercise'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // Conditional rendering for exercises
+                _buildExerciseList(),
+                const SizedBox(height: 48),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _saving ? null : _saveWorkout,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(
+                            widget.workoutToEdit == null
+                                ? 'Save Workout'
+                                : 'Save Changes',
+                          ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _saveWorkout() async {
+    if (_saving) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_exercises.isEmpty) {
+      _showValidationError('Please add at least one exercise');
+      return;
+    }
+
+    final parsedValues = <String, int?>{
+      'duration': int.tryParse(_durationController.text),
+      'rounds': int.tryParse(_roundsController.text),
+      'workTime': int.tryParse(_workTimeController.text),
+      'restTime': int.tryParse(_restTimeController.text),
+      'intervalTime': int.tryParse(_intervalTimeController.text),
+      'transitionTime': int.tryParse(_transitionTimeController.text),
+      'restBetweenExercise': int.tryParse(_restBetweenExerciseController.text),
+    };
+    if (parsedValues.values.any((value) => value == null)) {
+      _showValidationError('Please enter valid timing values.');
+      return;
+    }
+
+    final workout = Workout(
+      id: widget.workoutToEdit?.id ?? const Uuid().v4(),
+      name: _nameController.text.trim(),
+      description: _descriptionController.text.trim(),
+      type: _workoutType!,
+      exercises: List<Exercise>.from(_exercises),
+      duration: parsedValues['duration']!,
+      rounds: parsedValues['rounds']!,
+      workTime: parsedValues['workTime']!,
+      restTime: parsedValues['restTime']!,
+      intervalTime: parsedValues['intervalTime']!,
+      iconName: _selectedIconName,
+      colorValue: _selectedColor.toARGB32(),
+      category: _selectedCategory,
+      transitionTime: parsedValues['transitionTime']!,
+      restBetweenExercise: parsedValues['restBetweenExercise']!,
+    );
+
+    setState(() => _saving = true);
+    try {
+      WorkoutValidator.validateWorkout(workout);
+      final notifier = ref.read(workoutProvider.notifier);
+      if (widget.workoutToEdit == null) {
+        await notifier.addWorkout(workout);
+      } else {
+        await notifier.updateWorkout(workout);
+      }
+    } on WorkoutValidationException catch (error) {
+      if (mounted) setState(() => _saving = false);
+      _showValidationError(error.message);
+      return;
+    } on Object catch (error) {
+      if (mounted) setState(() => _saving = false);
+      _showValidationError('Workout gagal disimpan: $error');
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _allowPop = true;
+    });
+    Navigator.pop(context);
   }
 
   void _showValidationError(String message) {
@@ -725,7 +780,7 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Pilih Icon'),
+        title: const Text('Pilih Icon'),
         content: SingleChildScrollView(
           child: Wrap(
             spacing: 8,
@@ -742,45 +797,65 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
             }).toList(),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('BATAL'),
+          ),
+        ],
       ),
     );
   }
 
   void _showColorPicker(BuildContext context) async {
+    // Keep the pending color local to the dialog so BATAL truly cancels;
+    // committing on every preview change used to make cancel a no-op.
+    var pendingColor = _selectedColor;
     final Color? pickedColor = await showDialog<Color>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Pilih Warna'),
-        content: SingleChildScrollView(
-          child: ColorPicker(
-            color: _selectedColor,
-            onColorChanged: (color) => setState(() => _selectedColor = color),
-            pickersEnabled: {
-              ColorPickerType.both: true,
-              ColorPickerType.primary: true,
-              ColorPickerType.accent: true,
-              ColorPickerType.custom: true,
-            },
-            showMaterialName: true,
-            enableShadesSelection: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Pilih Warna'),
+          content: SingleChildScrollView(
+            child: ColorPicker(
+              color: pendingColor,
+              onColorChanged: (color) =>
+                  setDialogState(() => pendingColor = color),
+              pickersEnabled: const {
+                ColorPickerType.both: true,
+                ColorPickerType.primary: true,
+                ColorPickerType.accent: true,
+                ColorPickerType.custom: true,
+              },
+              showMaterialName: true,
+              enableShadesSelection: true,
+            ),
           ),
+          actions: [
+            TextButton(
+              child: const Text('BATAL'),
+              onPressed: () => Navigator.pop(context),
+            ),
+            TextButton(
+              child: const Text('PILIH'),
+              onPressed: () => Navigator.pop(context, pendingColor),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            child: Text('BATAL'),
-            onPressed: () => Navigator.pop(context),
-          ),
-          TextButton(
-            child: Text('PILIH'),
-            onPressed: () => Navigator.pop(context, _selectedColor),
-          ),
-        ],
       ),
     );
 
-    if (pickedColor != null) {
+    if (pickedColor != null && mounted) {
       setState(() => _selectedColor = pickedColor);
     }
+  }
+
+  String _formatSeconds(int seconds) {
+    if (seconds < 60) return '${seconds}s';
+    final remainder = seconds % 60;
+    return remainder == 0
+        ? '${seconds ~/ 60}m'
+        : '${seconds ~/ 60}m ${remainder}s';
   }
 
   Widget _buildExerciseList() {
@@ -797,10 +872,16 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
               child: ListTile(
                 title: Text(
                   exercise.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 subtitle: Text(
-                  '${exercise.sets} sets • ${exercise.reps} reps • ${exercise.duration} sec',
+                  exercise.isTimed
+                      ? exercise.sets > 1
+                            ? '${exercise.sets} sets • ${_formatSeconds(exercise.duration)}'
+                            : _formatSeconds(exercise.duration)
+                      : '${exercise.sets} sets • ${exercise.reps} reps',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -808,6 +889,30 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Pindah ke atas',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      onPressed: index == 0
+                          ? null
+                          : () => _moveExercise(index, -1),
+                    ),
+                    IconButton(
+                      tooltip: 'Pindah ke bawah',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: const Icon(Icons.arrow_downward, size: 18),
+                      onPressed: index == _exercises.length - 1
+                          ? null
+                          : () => _moveExercise(index, 1),
+                    ),
                     IconButton(
                       tooltip: 'Edit exercise',
                       icon: Icon(

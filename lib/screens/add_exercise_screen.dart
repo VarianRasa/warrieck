@@ -58,21 +58,28 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
   void _saveExercise() {
     if (!_formKey.currentState!.validate()) return;
 
-    final exercise = Exercise(
-      id: widget.initialExercise?.id ?? const Uuid().v4(),
-      name: _nameController.text.trim(),
-      description: _descriptionController.text.trim(),
-      isTimed: _isTimed,
-      reps: int.parse(_repsController.text.trim()),
-      sets: int.parse(_setsController.text.trim()),
-      duration: int.parse(_durationController.text.trim()),
-    );
     try {
+      // Hidden fields keep whatever text they last held (possibly empty or
+      // non-numeric), so only the fields visible for the selected kind are
+      // parsed; the others fall back to their neutral defaults. Parsing
+      // must never happen outside this try — a FormatException here used
+      // to crash the screen when toggling to a timed exercise.
+      final exercise = Exercise(
+        id: widget.initialExercise?.id ?? const Uuid().v4(),
+        name: _nameController.text.trim(),
+        description: _descriptionController.text.trim(),
+        isTimed: _isTimed,
+        reps: _isTimed ? 0 : int.parse(_repsController.text.trim()),
+        sets: _isTimed ? 1 : int.parse(_setsController.text.trim()),
+        duration: _isTimed ? int.parse(_durationController.text.trim()) : 0,
+      );
       WorkoutValidator.validateExercise(exercise);
       widget.onSave(exercise);
       Navigator.pop(context);
     } on WorkoutValidationException catch (error) {
       _showValidationError(error.message);
+    } on FormatException {
+      _showValidationError('Please enter valid numeric values.');
     }
   }
 
@@ -149,7 +156,8 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
                         validator: (value) => WorkoutValidator.integerField(
                           value,
                           label: 'Reps',
-                          minimum: 0,
+                          minimum: 1,
+                          maximum: 9999,
                         ),
                       ),
                     ),
@@ -163,6 +171,7 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
                           value,
                           label: 'Sets',
                           minimum: 1,
+                          maximum: 999,
                         ),
                       ),
                     ),
@@ -179,6 +188,7 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
                     value,
                     label: 'Duration',
                     minimum: 1,
+                    maximum: 86400,
                   ),
                 ),
               ],

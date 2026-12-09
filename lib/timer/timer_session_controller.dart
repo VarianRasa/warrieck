@@ -99,6 +99,11 @@ class TimerSessionController extends ChangeNotifier {
   final DateTime Function() now;
   final Duration tickInterval;
 
+  /// Receives every [TimerEvent] produced by a transition (phase/round/
+  /// exercise changes, completion, ...). Previously events were discarded
+  /// in `_apply`, so phase-change cues could never be played.
+  final void Function(List<TimerEvent> events)? onEvents;
+
   Timer? _ticker;
   late TimerState _state;
   bool _disposed = false;
@@ -108,6 +113,7 @@ class TimerSessionController extends ChangeNotifier {
     this.store,
     DateTime Function()? now,
     this.tickInterval = const Duration(milliseconds: 250),
+    this.onEvents,
   }) : now = now ?? DateTime.now,
        _state = engine.initialState();
 
@@ -204,6 +210,13 @@ class TimerSessionController extends ChangeNotifier {
     _state = transition.state;
     if (_state.isTerminal) _stopTicker();
     notifyListeners();
+    if (transition.events.isNotEmpty && !_disposed) {
+      try {
+        onEvents?.call(transition.events);
+      } on Object catch (error) {
+        debugPrint('Timer event handler failed: $error');
+      }
+    }
   }
 
   Future<void> _persist() async {

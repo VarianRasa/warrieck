@@ -153,8 +153,14 @@ class WorkoutStatisticsService {
     return (current, longest);
   }
 
-  static DateTime _day(DateTime value) =>
-      DateTime(value.year, value.month, value.day);
+  /// Calendar-day bucket in the device's local timezone. History timestamps
+  /// are stored in UTC, so using their raw fields would shift late-evening
+  /// local sessions into the next UTC day and corrupt streaks. The result is
+  /// anchored in UTC so day differences stay exact across DST transitions.
+  static DateTime _day(DateTime value) {
+    final local = value.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
+  }
 
   static WorkoutHistoryStatus _statusFor(HistoryStatusFilter status) {
     switch (status) {

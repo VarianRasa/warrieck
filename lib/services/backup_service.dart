@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/saved_timer.dart';
+import '../models/workout.dart';
+import '../models/workout_history.dart';
 import 'settings_service.dart';
 
 /// Local keys intentionally included in a user backup. Firebase remains
@@ -17,13 +20,7 @@ const recentWorkoutStorageKey = 'recent_workout_ids';
 
 const int backupVersion = 1;
 const int maxBackupBytes = 5 * 1024 * 1024;
-const backupSettingsKeys = <String>[
-  'dark_mode',
-  'reminder_enabled',
-  'reminder_hour',
-  'reminder_minute',
-  'keep_screen_on',
-];
+const backupSettingsKeys = supportedSettingKeys;
 const _listKeys = <String>[
   workoutStorageKey,
   savedTimerStorageKey,
@@ -146,13 +143,9 @@ class BackupEnvelope {
         throw BackupValidationException('Unsupported setting: $key.');
       }
       final setting = settings[key];
-      final valid = switch (key) {
-        'dark_mode' ||
-        'reminder_enabled' ||
-        'keep_screen_on' => setting is bool,
-        'reminder_hour' || 'reminder_minute' => setting is int,
-        _ => false,
-      };
+      // Delegates range checks (hour 0-23, minute 0-59, theme_mode values)
+      // to the single source of truth in SettingsService.
+      final valid = SettingsService.isValidValue(key, setting);
       if (!valid) {
         throw BackupValidationException('Invalid value for setting: $key.');
       }
@@ -326,6 +319,19 @@ class BackupService {
     _requireId(envelope.workouts, 'workouts');
     _requireId(envelope.savedTimers, 'savedTimers');
     _requireId(envelope.history, 'history');
+    for (final record in envelope.workouts) {
+      _validateWorkoutRecord(record);
+    }
+    for (final record in envelope.savedTimers) {
+      _validateParses(
+        () => SavedTimer.fromJson(record),
+        'savedTimers',
+        record['id'] as String,
+      );
+    }
+    for (final record in envelope.history) {
+      _validateHistoryRecord(record);
+    }
     _validateRecordJson(envelope.workouts, 'workouts');
     _validateRecordJson(envelope.savedTimers, 'savedTimers');
     _validateRecordJson(envelope.history, 'history');
@@ -334,6 +340,131 @@ class BackupService {
     _validateUniqueIds(envelope.history, 'history');
     _validateTombstoneIds(envelope);
     _validateRetentionIds(envelope);
+  }
+
+  /// Structural validation: the model `fromJson` factories are deliberately
+  /// lenient (they fabricate defaults for missing fields), so a backup
+  /// record with wrong-typed fields would parse "successfully" and then
+  /// silently degrade at load time. Reject those records up front instead.
+  static void _validateWorkoutRecord(Map<String, dynamic> record) {
+    _requireStringFields(record, const [
+      'name',
+      'description',
+      'type',
+      'category',
+      'iconName',
+    ], 'workouts');
+    _requireNumericFields(record, const [
+      'duration',
+      'rounds',
+      'workTime',
+      'restTime',
+      'intervalTime',
+      'transitionTime',
+      'restBetweenExercise',
+      'colorValue',
+    ], 'workouts');
+    final exercises = record['exercises'];
+    if (exercises != null) {
+      if (exercises is! List) {
+        throw const BackupValidationException(
+          'workouts.exercises must be a JSON array.',
+        );
+      }
+      for (final entry in exercises) {
+        if (entry is! Map) {
+          throw const BackupValidationException(
+            'workouts.exercises contains a non-object record.',
+          );
+        }
+        final exercise = Map<String, dynamic>.from(entry);
+        _requireStringFields(exercise, const [
+          'id',
+          'name',
+          'description',
+        ], 'workouts.exercises');
+        _requireNumericFields(exercise, const [
+          'reps',
+          'sets',
+          'duration',
+        ], 'workouts.exercises');
+        final isTimed = exercise['isTimed'];
+        if (isTimed != null && isTimed is! bool) {
+          throw const BackupValidationException(
+            'workouts.exercises.isTimed must be a boolean.',
+          );
+        }
+      }
+    }
+    _validateParses(
+      () => Workout.fromJson(record),
+      'workouts',
+      record['id'] as String,
+    );
+  }
+
+  static void _validateHistoryRecord(Map<String, dynamic> record) {
+    _requireNumericFields(record, const ['duration', 'totalRounds'], 'history');
+    _validateParses(
+      () => WorkoutHistory.fromJson(record),
+      'history',
+      record['id'] as String,
+    );
+    // Round-trip through the model so history written by this app version
+    // is guaranteed to be readable by it after a restore.
+    final parsed = WorkoutHistory.fromJson(record);
+    try {
+      jsonEncode(parsed.toJson());
+    } on Object catch (error) {
+      throw BackupValidationException(
+        'history record ${parsed.id} cannot be re-encoded: $error',
+      );
+    }
+  }
+
+  static void _validateParses(
+    Object? Function() parse,
+    String collection,
+    String id,
+  ) {
+    try {
+      parse();
+    } on Object catch (error) {
+      throw BackupValidationException(
+        '$collection record $id is invalid: $error',
+      );
+    }
+  }
+
+  static void _requireStringFields(
+    Map<String, dynamic> record,
+    List<String> fields,
+    String collection,
+  ) {
+    for (final field in fields) {
+      final value = record[field];
+      if (value != null && value is! String) {
+        throw BackupValidationException('$collection.$field must be a string.');
+      }
+    }
+  }
+
+  static void _requireNumericFields(
+    Map<String, dynamic> record,
+    List<String> fields,
+    String collection,
+  ) {
+    for (final field in fields) {
+      final value = record[field];
+      if (value == null) continue;
+      final valid =
+          value is int ||
+          value is double ||
+          (value is String && int.tryParse(value) != null);
+      if (!valid) {
+        throw BackupValidationException('$collection.$field must be a number.');
+      }
+    }
   }
 
   static void _validateUniqueIds(

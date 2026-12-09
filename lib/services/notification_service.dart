@@ -3,6 +3,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_timezone/flutter_timezone.dart';
+
 import 'backend_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:async';
@@ -17,6 +19,11 @@ class NotificationService {
   static const String startWorkoutActionId = 'START_WORKOUT';
   static const String snoozeActionId = 'SNOOZE';
 
+  // Notification ids: daily reminder, test, and snooze must not cancel
+  // each other.
+  static const int dailyReminderId = 0;
+  static const int snoozeId = 2;
+
   // Callback untuk navigasi
   Function(String?)? onNotificationTap;
   Function(String, String?)? onActionTap;
@@ -28,9 +35,27 @@ class NotificationService {
 
   NotificationService._internal();
 
+  /// Points the `timezone` database at the device's local zone.
+  ///
+  /// `tz.initializeTimeZones()` alone leaves `tz.local == UTC`, so a 07:00
+  /// reminder in GMT+7 would fire at 14:00 local. Must run before any
+  /// scheduling; failures fall back to UTC rather than crashing startup.
+  Future<void> configureLocalTimeZone() async {
+    if (kIsWeb) return;
+    try {
+      final info = await FlutterTimezone.getLocalTimezone();
+      final location = tz.getLocation(info.identifier);
+      tz.setLocalLocation(location);
+      debugPrint('Local timezone: ${location.name}');
+    } on Object catch (error) {
+      debugPrint('Could not set local timezone, falling back to UTC: $error');
+    }
+  }
+
   Future<void> init() async {
     try {
       debugPrint('Initializing NotificationService...');
+      await configureLocalTimeZone();
 
       // Setup notification channel
       final AndroidNotificationChannel channel = AndroidNotificationChannel(
@@ -133,10 +158,160 @@ class NotificationService {
     return payload;
   }
 
-  // Fungsi untuk menunda notifikasi 10 menit
+  /// Payload of the notification that launched the app from a cold start,
+  /// or null when the app was opened normally. Without this check a tap on
+  /// a reminder delivered while the app was killed silently lands on home.
+  Future<String?> consumeLaunchPayload() async {
+    if (kIsWeb || !_initialized) return null;
+    try {
+      final details = await flutterLocalNotificationsPlugin
+          .getNotificationAppLaunchDetails();
+      if (details == null || !details.didNotificationLaunchApp) return null;
+      final response = details.notificationResponse;
+      if (response == null) return null;
+      if (response.actionId == snoozeActionId) {
+        unawaited(_snoozeReminder());
+        return null;
+      }
+      return _validatedPayload(response.payload);
+    } on Object catch (error) {
+      debugPrint('Error reading launch notification: $error');
+      return null;
+    }
+  }
+
+  Future<bool> hasNotificationPermission() async {
+    if (kIsWeb || !_initialized) return false;
+    try {
+      if (Platform.isAndroid) {
+        final androidPlugin = flutterLocalNotificationsPlugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        return await androidPlugin?.areNotificationsEnabled() ?? false;
+      }
+      if (Platform.isIOS || Platform.isMacOS) {
+        return await Permission.notification.isGranted;
+      }
+    } on Object catch (error) {
+      debugPrint('Error checking notification permission: $error');
+    }
+    return false;
+  }
+
+  Future<void> cancelReminders() async {
+    if (kIsWeb || !_initialized) return;
+    await flutterLocalNotificationsPlugin.cancel(dailyReminderId);
+    await flutterLocalNotificationsPlugin.cancel(snoozeId);
+  }
+
+  // Fungsi untuk menunda notifikasi 10 menit. Schedules a one-off
+  // notification 10 minutes from now under its own id — it must not
+  // display immediately, overwrite the daily reminder time, or disable
+  // the daily reminder (all of which the previous implementation did).
   Future<void> _snoozeReminder() async {
-    final now = DateTime.now().add(const Duration(minutes: 10));
-    await scheduleReminderNotification(now.hour, now.minute, isSnooze: true);
+    if (kIsWeb || !_initialized) return;
+    try {
+      final target = DateTime.now().add(const Duration(minutes: 10));
+      final location = tz.local;
+      final tzDate = tz.TZDateTime(
+        location,
+        target.year,
+        target.month,
+        target.day,
+        target.hour,
+        target.minute,
+        target.second,
+      );
+      await flutterLocalNotificationsPlugin.cancel(snoozeId);
+      await _zonedSchedule(
+        id: snoozeId,
+        when: tzDate,
+        title: 'Waktunya Workout!',
+        body: 'Ayo mulai workout sekarang, jangan ditunda lagi.',
+        payload: '/amrap-setup',
+      );
+      debugPrint('Snooze scheduled for $tzDate');
+    } on Object catch (error) {
+      debugPrint('Error scheduling snooze: $error');
+    }
+  }
+
+  Future<void> _zonedSchedule({
+    required int id,
+    required tz.TZDateTime when,
+    required String title,
+    required String body,
+    required String payload,
+    bool daily = false,
+  }) async {
+    final actions = <AndroidNotificationAction>[
+      const AndroidNotificationAction(
+        startWorkoutActionId,
+        'Mulai Workout',
+        icon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+        showsUserInterface: true,
+      ),
+      const AndroidNotificationAction(
+        snoozeActionId,
+        'Tunda 10 Menit',
+        icon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+      ),
+    ];
+    final androidDetails = AndroidNotificationDetails(
+      'reminder_channel',
+      'Workout Reminder',
+      channelDescription: 'Reminder to workout',
+      importance: Importance.max,
+      priority: Priority.high,
+      actions: actions,
+      playSound: true,
+      number: 1,
+      category: AndroidNotificationCategory.alarm,
+      fullScreenIntent: true,
+      visibility: NotificationVisibility.public,
+    );
+    final details = NotificationDetails(
+      android: androidDetails,
+      iOS: const DarwinNotificationDetails(
+        badgeNumber: 1,
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.active,
+      ),
+    );
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id,
+        title,
+        body,
+        when,
+        details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: daily ? DateTimeComponents.time : null,
+        payload: payload,
+      );
+    } on Object catch (error) {
+      // Exact alarms can be denied (e.g. SCHEDULE_EXACT_ALARM revoked).
+      // Fall back to a genuinely inexact one-off schedule at the same
+      // wall-clock time instead of silently dropping the reminder.
+      debugPrint('Exact scheduling failed ($error); using inexact fallback.');
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id,
+        title,
+        body,
+        when,
+        details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: daily ? DateTimeComponents.time : null,
+        payload: payload,
+      );
+    }
   }
 
   // Meminta izin notifikasi dari pengguna
@@ -201,8 +376,14 @@ class NotificationService {
     final reminderEnabled = prefs.getBool('reminder_enabled') ?? false;
 
     if (reminderEnabled) {
-      final hour = prefs.getInt('reminder_hour') ?? 7;
-      final minute = prefs.getInt('reminder_minute') ?? 0;
+      final rawHour = prefs.getInt('reminder_hour');
+      final rawMinute = prefs.getInt('reminder_minute');
+      final hour = rawHour != null && rawHour >= 0 && rawHour <= 23
+          ? rawHour
+          : 7;
+      final minute = rawMinute != null && rawMinute >= 0 && rawMinute <= 59
+          ? rawMinute
+          : 0;
 
       await scheduleReminderNotification(hour, minute);
     }
@@ -218,20 +399,27 @@ class NotificationService {
       debugPrint('Scheduled notifications are not available on this platform.');
       return;
     }
+    if (isSnooze) {
+      await _snoozeReminder();
+      return;
+    }
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+      debugPrint('Invalid reminder time $hour:$minute; not scheduling.');
+      return;
+    }
 
     try {
-      debugPrint(
-        'Menjadwalkan notifikasi untuk $hour:$minute, isSnooze: $isSnooze',
-      );
+      debugPrint('Menjadwalkan notifikasi untuk $hour:$minute');
 
-      // Batalkan notifikasi sebelumnya
-      await flutterLocalNotificationsPlugin.cancel(0);
+      // Batalkan notifikasi sebelumnya (hanya reminder harian; snooze
+      // memakai id terpisah dan tidak boleh ikut terhapus di sini).
+      await flutterLocalNotificationsPlugin.cancel(dailyReminderId);
       debugPrint('Notifikasi sebelumnya dibatalkan');
 
       final now = DateTime.now();
       var scheduledDate = DateTime(now.year, now.month, now.day, hour, minute);
 
-      if (scheduledDate.isBefore(now) && !isSnooze) {
+      if (scheduledDate.isBefore(now)) {
         scheduledDate = scheduledDate.add(const Duration(days: 1));
         debugPrint(
           'Waktu sudah lewat, dijadwalkan untuk besok: ${scheduledDate.toString()}',
@@ -256,134 +444,21 @@ class NotificationService {
 
       debugPrint('TZDateTime yang dijadwalkan: ${tzScheduledDate.toString()}');
 
-      // Setup badge number
-      int badgeNumber = 1;
-
-      // Setup action buttons
-      final List<AndroidNotificationAction> actions = [
-        const AndroidNotificationAction(
-          startWorkoutActionId,
-          'Mulai Workout',
-          icon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-          showsUserInterface: true,
-        ),
-        const AndroidNotificationAction(
-          snoozeActionId,
-          'Tunda 10 Menit',
-          icon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-        ),
-      ];
-
-      // Konfigurasi notifikasi Android dengan action buttons
-      final AndroidNotificationDetails
-      androidDetails = AndroidNotificationDetails(
-        'reminder_channel',
-        'Workout Reminder',
-        channelDescription: 'Reminder to workout',
-        importance: Importance.max,
-        priority: Priority.high,
-        actions: actions,
-        playSound: true,
-        number: badgeNumber, // Badge counter untuk Android
-        category: AndroidNotificationCategory.alarm, // Gunakan kategori alarm
-        fullScreenIntent: true, // Akan muncul sebagai popup jika layar terkunci
-        visibility: NotificationVisibility.public,
+      // Jadwalkan reminder harian (exact bila diizinkan, inexact
+      // sungguhan sebagai fallback di dalam _zonedSchedule).
+      await _zonedSchedule(
+        id: dailyReminderId,
+        when: tzScheduledDate,
+        title: 'Waktunya Workout!',
+        body: 'Jangan lupa latihan hari ini.',
+        payload: '/amrap-setup',
+        daily: true,
       );
-
-      // Konfigurasi notifikasi iOS dengan badge number
-      final DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
-        badgeNumber: badgeNumber,
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-        interruptionLevel: InterruptionLevel.active,
-      );
-
-      // Gabungkan konfigurasi platform
-      final details = NotificationDetails(
-        android: androidDetails,
-        iOS: iosDetails,
-      );
-
-      // Tentukan judul dan pesan berdasarkan jenis notifikasi
-      const title = 'Waktunya Workout!';
-      final body = isSnooze
-          ? 'Ayo mulai workout sekarang, jangan ditunda lagi.'
-          : 'Jangan lupa latihan hari ini.';
-
-      // Jadwalkan notifikasi
-      if (isSnooze) {
-        // Untuk snooze, gunakan show() karena hanya sekali
-        debugPrint('Menampilkan notifikasi snooze segera');
-        await flutterLocalNotificationsPlugin.show(
-          0,
-          title,
-          body,
-          details,
-          payload: '/amrap-setup',
-        );
-        debugPrint('Notifikasi snooze berhasil ditampilkan');
-      } else {
-        try {
-          // Coba gunakan pendekatan exactAlarms terlebih dahulu
-          debugPrint('Mencoba menjadwalkan dengan exactAlarms...');
-          await flutterLocalNotificationsPlugin.zonedSchedule(
-            0,
-            title,
-            body,
-            tzScheduledDate,
-            details,
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            matchDateTimeComponents: DateTimeComponents.time,
-            payload: '/amrap-setup',
-          );
-          debugPrint('Notifikasi berhasil dijadwalkan dengan exactAlarms');
-        } catch (e) {
-          // Jika gagal, gunakan pendekatan inexact alarms
-          debugPrint('Gagal menggunakan exactAlarms: $e');
-          debugPrint('Mencoba dengan inexact alarms (alarmClock)...');
-
-          // Gunakan alarmClock sebagai alternatif
-          final androidPlatformChannelSpecifics = AndroidNotificationDetails(
-            'reminder_channel',
-            'Workout Reminder',
-            channelDescription: 'Reminder to workout',
-            importance: Importance.max,
-            priority: Priority.high,
-            actions: actions,
-            category: AndroidNotificationCategory.alarm,
-            usesChronometer: true,
-            visibility: NotificationVisibility.public,
-            fullScreenIntent: true,
-          );
-
-          final platformChannelSpecifics = NotificationDetails(
-            android: androidPlatformChannelSpecifics,
-            iOS: iosDetails,
-          );
-
-          // Jadwalkan dengan pendekatan inexact
-          await flutterLocalNotificationsPlugin.periodicallyShow(
-            0,
-            title,
-            body,
-            RepeatInterval.daily,
-            platformChannelSpecifics,
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            payload: '/amrap-setup',
-          );
-          debugPrint(
-            'Notifikasi berhasil dijadwalkan dengan inexact alarms (daily)',
-          );
-        }
-      }
 
       // Simpan pengaturan ke SharedPreferences
       final prefs = await SharedPreferences.getInstance();
       await BackendService().persistLocalSettings({
-        'reminder_enabled': !isSnooze,
+        'reminder_enabled': true,
         'reminder_hour': hour,
         'reminder_minute': minute,
       }, preferences: prefs);

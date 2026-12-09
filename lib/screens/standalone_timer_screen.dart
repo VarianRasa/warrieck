@@ -9,6 +9,7 @@ import '../constants/constants.dart';
 import '../main.dart' show wakelockService;
 import '../models/workout_history.dart';
 import '../providers/workout_history_provider.dart';
+import '../services/timer_cue_service.dart';
 import '../timer/timer_engine.dart';
 import '../timer/timer_session_controller.dart';
 import '../widgets/app_page_shell.dart';
@@ -125,10 +126,14 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         return;
       }
       _timerStore = store;
+      _syncFieldsFromPlan(savedPlan);
       final controller = TimerSessionController(
         TimerEngine(savedPlan),
         store: store,
         now: _now,
+        onEvents: (events) => unawaited(
+          TimerCueService.handleEvents(events, player: _audioPlayerInstance()),
+        ),
       );
       _controller = controller;
       _startedAt = persisted.startedAt;
@@ -141,6 +146,23 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     } on Object catch (error) {
       debugPrint('Error restoring standalone timer: $error');
     }
+  }
+
+  AudioPlayer _audioPlayerInstance() => _audioPlayer ??= AudioPlayer();
+
+  /// Restored sessions must drive the setup fields too: FOR TIME no-cap
+  /// detection, round counts, and the history snapshot all read these
+  /// fields, so leaving them at defaults corrupts a resumed session.
+  void _syncFieldsFromPlan(TimerPlan plan) {
+    _minutes = plan.duration.inMinutes.clamp(0, 60);
+    _seconds = (plan.duration.inSeconds % 60).clamp(0, 59);
+    _rounds = plan.rounds.clamp(1, 20);
+    _workMinutes = plan.workTime.inMinutes.clamp(0, 60);
+    _workSeconds = (plan.workTime.inSeconds % 60).clamp(0, 59);
+    _restMinutes = plan.restTime.inMinutes.clamp(0, 60);
+    _restSeconds = (plan.restTime.inSeconds % 60).clamp(0, 59);
+    _noTimeCap =
+        widget.mode == TimerMode.forTime && plan.duration <= Duration.zero;
   }
 
   TimerPlan _buildPlan() {
@@ -166,6 +188,15 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
   }
 
   Future<void> _startSession() async {
+    // A 0:00 cap without the no-time-cap toggle would silently become an
+    // uncapped session; require an explicit choice instead.
+    if (widget.mode == TimerMode.forTime &&
+        !_noTimeCap &&
+        _minutes == 0 &&
+        _seconds == 0) {
+      _showError('Set a time cap or enable "No time cap".');
+      return;
+    }
     try {
       final plan = _buildPlan();
       _disposeController();
@@ -179,6 +210,9 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         TimerEngine(plan),
         store: _timerStore,
         now: _now,
+        onEvents: (events) => unawaited(
+          TimerCueService.handleEvents(events, player: _audioPlayerInstance()),
+        ),
       );
       _startedAt = _now();
       controller.addListener(_onControllerChanged);
@@ -214,7 +248,49 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     await _controller?.finish();
   }
 
+  Future<void> _recordAbandonedIfNeeded(TimerState state) async {
+    if (state.isTerminal || state.elapsed <= Duration.zero) return;
+    if (state.status != TimerSessionStatus.running &&
+        state.status != TimerSessionStatus.paused) {
+      return;
+    }
+    final plan = _controller?.engine.plan ?? _buildPlan();
+    final history = WorkoutHistory(
+      workoutId: 'standalone:${widget.mode.name}',
+      workoutName: _title,
+      workoutType: widget.mode.name,
+      workoutSnapshot: {
+        'mode': widget.mode.name,
+        'duration': plan.duration.inSeconds,
+        'rounds': plan.rounds,
+        'workTime': plan.workTime.inSeconds,
+        'restTime': plan.restTime.inSeconds,
+        'intervalTime': plan.intervalTime.inSeconds,
+        'noTimeCap':
+            widget.mode == TimerMode.forTime && plan.duration <= Duration.zero,
+      },
+      completedAt: DateTime.now(),
+      startedAt: state.startedAt ?? _startedAt,
+      duration: state.elapsed.inSeconds,
+      totalRounds: state.completedRounds,
+      status: WorkoutHistoryStatus.abandoned,
+      score: {
+        'elapsedSeconds': state.elapsed.inSeconds,
+        'remainingSeconds': state.remaining?.inSeconds,
+      },
+    );
+    try {
+      await ref.read(workoutHistoryProvider.notifier).addHistoryEntry(history);
+    } on Object catch (error) {
+      debugPrint('Error recording abandoned standalone timer: $error');
+    }
+  }
+
   Future<void> _resetSession() async {
+    final controller = _controller;
+    if (controller != null) {
+      await _recordAbandonedIfNeeded(controller.state);
+    }
     await _controller?.reset();
     await wakelockService.disableAfterSession();
     _disposeController();
@@ -245,14 +321,11 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
 
   Future<void> _handleTerminal(TimerState state) async {
     await wakelockService.disableAfterSession();
-    try {
-      await (_audioPlayer ??= AudioPlayer()).play(
-        AssetSource('sounds/timer_end.mp3'),
-      );
-    } catch (_) {
-      // Audio is a cue, not a reason to lose a completed session.
-    }
-    final plan = _buildPlan();
+    // Persist history before anything destructive. The persisted timer
+    // state is cleared only after the dialog choice is known, so a failed
+    // history write (or a dialog that never returns) cannot lose the
+    // session silently.
+    final plan = _controller?.engine.plan ?? _buildPlan();
     final isCompleted = state.status == TimerSessionStatus.completed;
     final history = WorkoutHistory(
       workoutId: 'standalone:${widget.mode.name}',
@@ -265,6 +338,8 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         'workTime': plan.workTime.inSeconds,
         'restTime': plan.restTime.inSeconds,
         'intervalTime': plan.intervalTime.inSeconds,
+        'noTimeCap':
+            widget.mode == TimerMode.forTime && plan.duration <= Duration.zero,
       },
       completedAt: DateTime.now(),
       startedAt: state.startedAt ?? _startedAt,
@@ -278,7 +353,22 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         'remainingSeconds': state.remaining?.inSeconds,
       },
     );
-    await ref.read(workoutHistoryProvider.notifier).addHistoryEntry(history);
+    try {
+      await ref.read(workoutHistoryProvider.notifier).addHistoryEntry(history);
+    } on Object catch (error) {
+      debugPrint('Error saving standalone timer history: $error');
+      if (mounted) {
+        _showError('Sesi tidak tersimpan ke riwayat: $error');
+      }
+      return;
+    }
+    if (await TimerCueService.soundEnabled()) {
+      try {
+        await _audioPlayerInstance().play(AssetSource('sounds/timer_end.mp3'));
+      } catch (_) {
+        // Audio is a cue, not a reason to lose a completed session.
+      }
+    }
     if (!mounted) return;
     final action = await showTimerCompletionDialog(
       context,
@@ -286,7 +376,7 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       message:
           '${isCompleted ? 'Sesi selesai' : 'Sesi dihentikan'} dalam ${_formatTime(state.elapsed.inSeconds)}.',
     );
-    if (!mounted || action == null) return;
+    if (!mounted) return;
     await _controller?.clearPersistedState();
     if (action == TimerCompletionAction.restart) {
       await _resetSession();
@@ -311,13 +401,14 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     }
 
     setState(() {
-      _minutes = value(settings['minutes'], _minutes);
-      _seconds = value(settings['seconds'], _seconds);
+      _minutes = value(settings['minutes'], _minutes).clamp(0, 60);
+      _seconds = value(settings['seconds'], _seconds).clamp(0, 59);
       _rounds = value(settings['rounds'], _rounds).clamp(1, 20);
-      _workMinutes = value(settings['workMinutes'], _workMinutes);
-      _workSeconds = value(settings['workSeconds'], _workSeconds);
-      _restMinutes = value(settings['restMinutes'], _restMinutes);
-      _restSeconds = value(settings['restSeconds'], _restSeconds);
+      _workMinutes = value(settings['workMinutes'], _workMinutes).clamp(0, 60);
+      _workSeconds = value(settings['workSeconds'], _workSeconds).clamp(0, 59);
+      _restMinutes = value(settings['restMinutes'], _restMinutes).clamp(0, 60);
+      _restSeconds = value(settings['restSeconds'], _restSeconds).clamp(0, 59);
+      _noTimeCap = settings['noTimeCap'] == true;
     });
   }
 
@@ -334,6 +425,7 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
           'workSeconds': _workSeconds,
           'restMinutes': _restMinutes,
           'restSeconds': _restSeconds,
+          'noTimeCap': _noTimeCap,
         },
       ),
     );
@@ -601,9 +693,9 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
           const SizedBox(height: AppTheme.spacing24),
           TimerDisplay(
             time: display,
-            label: isComplete ? 'COMPLETE' : (isRunning ? 'GO' : 'PAUSED'),
+            label: _phaseLabel(state, isRunning, isComplete),
             supportingText: _supportingText(state),
-            accentColor: _accent(context),
+            accentColor: _phaseAccent(context, state, isRunning),
             icon: isRunning ? Icons.play_arrow : Icons.pause,
           ),
           const SizedBox(height: AppTheme.spacing24),
@@ -657,6 +749,25 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     TimerMode.emom => Icons.update,
   };
 
+  String _phaseLabel(TimerState state, bool isRunning, bool isComplete) {
+    if (isComplete) return 'COMPLETE';
+    if (!isRunning) return 'PAUSED';
+    return switch (widget.mode) {
+      TimerMode.tabata => state.phase == TimerPhase.work ? 'WORK' : 'REST',
+      TimerMode.emom => 'ROUND ${state.currentRound}',
+      _ => 'GO',
+    };
+  }
+
+  Color _phaseAccent(BuildContext context, TimerState state, bool isRunning) {
+    if (widget.mode == TimerMode.tabata && isRunning) {
+      return state.phase == TimerPhase.work
+          ? context.workoutColors.work
+          : context.workoutColors.rest;
+    }
+    return _accent(context);
+  }
+
   String _supportingText(TimerState state) {
     if (widget.mode == TimerMode.tabata) {
       return '${state.phase == TimerPhase.work ? 'Work' : 'Rest'} • Round ${state.currentRound} of $_rounds';
@@ -671,7 +782,9 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     await _resetSession();
     if (!mounted) return;
     setState(() {
-      _minutes = widget.mode == TimerMode.emom ? 1 : 0;
+      // 1:00 is a valid duration for every mode that uses _minutes
+      // (AMRAP/EMOM require > 0; FOR TIME 0 would mean uncapped).
+      _minutes = 1;
       _seconds = 0;
       _rounds = widget.mode == TimerMode.tabata
           ? 8

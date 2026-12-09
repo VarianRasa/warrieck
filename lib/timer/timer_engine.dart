@@ -392,6 +392,7 @@ class TimerEngine {
     if (advanced.state.isTerminal) return advanced;
     final finished = advanced.state.copyWith(
       status: TimerSessionStatus.finished,
+      completedRounds: _completedRoundsOnFinish(advanced.state),
       lastUpdatedAt: now,
     );
     return TimerTransition(finished, [
@@ -571,6 +572,7 @@ class TimerEngine {
               phase: TimerPhase.rest,
               remaining: plan.restTime,
               phaseDuration: plan.restTime,
+              completedRounds: state.currentRound,
             ),
             [
               TimerEvent(
@@ -589,6 +591,7 @@ class TimerEngine {
             remaining: plan.workTime,
             phaseDuration: plan.workTime,
             currentRound: nextRound,
+            completedRounds: nextRound - 1,
           ),
           [
             TimerEvent(
@@ -729,13 +732,38 @@ class TimerEngine {
     );
   }
 
+  /// Rounds fully finished when the user stops mid-session. Derived from
+  /// the phase/round position rather than trusting the tracked counter, so
+  /// finishing during TABATA round 2 work reports 1 completed round instead
+  /// of 0 (and states persisted by older builds stay correct).
+  int _completedRoundsOnFinish(TimerState state) {
+    final derived = switch (plan.mode) {
+      TimerMode.tabata =>
+        state.phase == TimerPhase.rest || state.phase == TimerPhase.transition
+            ? state.currentRound
+            : state.currentRound - 1,
+      TimerMode.emom => state.currentRound - 1,
+      TimerMode.amrap || TimerMode.forTime => state.completedRounds,
+    };
+    return derived < 0 ? 0 : derived;
+  }
+
   TimerTransition _complete(TimerState state, DateTime at) {
+    final completedRounds = switch (plan.mode) {
+      // TABATA/EMOM only complete at the final work/interval boundary.
+      TimerMode.tabata || TimerMode.emom => plan.rounds,
+      // Sequence modes track fully finished rounds in the state; a plain
+      // capped AMRAP/FOR TIME has no tracked rounds, so its single pass
+      // counts as one.
+      _ =>
+        state.completedRounds > 0 ? state.completedRounds : state.currentRound,
+    };
     final completed = state.copyWith(
       status: TimerSessionStatus.completed,
       remaining: Duration.zero,
       phaseDuration: state.phaseDuration,
       lastUpdatedAt: at,
-      completedRounds: state.currentRound,
+      completedRounds: completedRounds,
     );
     return TimerTransition(completed, [
       TimerEvent(type: TimerEventType.completed, at: at, phase: state.phase),

@@ -46,6 +46,7 @@ class SavedTimersDropdown extends ConsumerWidget {
                 title: Text(entry.label),
                 subtitle: entry.isSelection
                     ? Text(
+                        '${_settingsSummary(entry.timer.settings)} • '
                         'Saved on ${entry.timer.savedAt.toString().split('.').first}',
                       )
                     : null,
@@ -78,7 +79,15 @@ class SavedTimersDropdown extends ConsumerWidget {
       destructive: true,
     );
     if (confirmed && context.mounted) {
-      ref.read(savedTimersProvider.notifier).deleteTimer(timer.id);
+      try {
+        await ref.read(savedTimersProvider.notifier).deleteTimer(timer.id);
+      } on Object catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Gagal menghapus timer: $error')),
+          );
+        }
+      }
     }
   }
 
@@ -117,13 +126,24 @@ class SavedTimersDropdown extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               if (!formKey.currentState!.validate()) return;
               final updatedTimer = timer.copyWith(
                 name: nameController.text.trim(),
               );
-              ref.read(savedTimersProvider.notifier).updateTimer(updatedTimer);
-              Navigator.pop(dialogContext);
+              try {
+                await ref
+                    .read(savedTimersProvider.notifier)
+                    .updateTimer(updatedTimer);
+              } on Object catch (error) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    SnackBar(content: Text('Gagal menyimpan timer: $error')),
+                  );
+                }
+                return;
+              }
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
             },
             child: const Text('Save'),
           ),
@@ -178,3 +198,30 @@ class _SavedTimerMenuEntry {
 }
 
 enum _SavedTimerAction { edit, delete }
+
+String _settingsSummary(Map<String, dynamic> settings) {
+  int value(String key) {
+    final raw = settings[key];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw?.toString() ?? '') ?? 0;
+  }
+
+  String mmss(String minutesKey, String secondsKey) =>
+      '${value(minutesKey).toString().padLeft(2, '0')}:'
+      '${value(secondsKey).toString().padLeft(2, '0')}';
+
+  if (settings['noTimeCap'] == true) return 'No time cap';
+  if (settings.containsKey('workMinutes') ||
+      settings.containsKey('restMinutes')) {
+    return '${value('rounds')} rounds • work ${mmss('workMinutes', 'workSeconds')}'
+        ' • rest ${mmss('restMinutes', 'restSeconds')}';
+  }
+  if (settings.containsKey('minutes') || settings.containsKey('seconds')) {
+    final rounds = value('rounds');
+    return rounds > 1
+        ? '${mmss('minutes', 'seconds')} • $rounds rounds'
+        : mmss('minutes', 'seconds');
+  }
+  return 'Timer';
+}

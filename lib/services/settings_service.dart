@@ -8,11 +8,16 @@ const settingsDocumentUpdatedAtField = 'updatedAt';
 
 const supportedSettingKeys = <String>[
   'dark_mode',
+  'theme_mode',
   'reminder_enabled',
   'reminder_hour',
   'reminder_minute',
   'keep_screen_on',
+  'sound_enabled',
+  'vibration_enabled',
 ];
+
+const supportedThemeModes = <String>['system', 'light', 'dark'];
 
 class SettingsService {
   const SettingsService._();
@@ -23,8 +28,14 @@ class SettingsService {
 
   static bool isValidValue(String key, Object? value) {
     return switch (key) {
-      'dark_mode' || 'reminder_enabled' || 'keep_screen_on' => value is bool,
-      'reminder_hour' || 'reminder_minute' => value is int,
+      'dark_mode' ||
+      'reminder_enabled' ||
+      'keep_screen_on' ||
+      'sound_enabled' ||
+      'vibration_enabled' => value is bool,
+      'reminder_hour' => value is int && value >= 0 && value <= 23,
+      'reminder_minute' => value is int && value >= 0 && value <= 59,
+      'theme_mode' => value is String && supportedThemeModes.contains(value),
       _ => false,
     };
   }

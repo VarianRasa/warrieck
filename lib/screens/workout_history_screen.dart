@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../services/backup_service.dart';
 import '../services/workout_statistics_service.dart';
 
 import '../constants/constants.dart';
@@ -33,6 +32,64 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
     super.dispose();
   }
 
+  String _formatDuration(int seconds) {
+    if (seconds <= 0) return '0s';
+    if (seconds < 60) return '${seconds}s';
+    final minutes = seconds ~/ 60;
+    final remainder = seconds % 60;
+    if (minutes < 60) {
+      return remainder == 0 ? '${minutes}m' : '${minutes}m ${remainder}s';
+    }
+    final hours = minutes ~/ 60;
+    final minuteRemainder = minutes % 60;
+    return minuteRemainder == 0 ? '${hours}h' : '${hours}h ${minuteRemainder}m';
+  }
+
+  String _statusLabel(WorkoutHistoryStatus status) {
+    return switch (status) {
+      WorkoutHistoryStatus.completed => 'Selesai',
+      WorkoutHistoryStatus.finishedEarly => 'Selesai lebih awal',
+      WorkoutHistoryStatus.abandoned => 'Ditinggalkan',
+    };
+  }
+
+  String _historyName(WorkoutHistory entry) {
+    final name = entry.workoutName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final snapshotName = entry.workoutSnapshot['name']?.toString().trim();
+    if (snapshotName != null && snapshotName.isNotEmpty) return snapshotName;
+    return entry.workoutId;
+  }
+
+  String _historyType(WorkoutHistory entry) {
+    final type = entry.workoutType?.trim();
+    if (type != null && type.isNotEmpty) return type;
+    return entry.workoutSnapshot['type']?.toString() ?? '';
+  }
+
+  String _csvField(String value) {
+    return '"${value.replaceAll('"', '""')}"';
+  }
+
+  String _buildHistoryCsv(List<WorkoutHistory> entries) {
+    final rows = <String>[
+      'completed_at,workout_name,workout_type,status,duration_seconds,'
+          'total_rounds,completed_exercises,notes',
+      for (final entry in entries)
+        [
+          _csvField(entry.completedAt.toLocal().toIso8601String()),
+          _csvField(_historyName(entry)),
+          _csvField(_historyType(entry)),
+          _csvField(entry.status.name),
+          entry.duration.toString(),
+          entry.totalRounds.toString(),
+          _csvField(entry.completedExercises.join('; ')),
+          _csvField(entry.notes),
+        ].join(','),
+    ];
+    return rows.join('\n');
+  }
+
   @override
   Widget build(BuildContext context) {
     final historyAsyncValue = ref.watch(workoutHistoryProvider);
@@ -52,8 +109,8 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.ios_share),
-                    tooltip: 'Export backup',
-                    onPressed: () => _exportHistory(context),
+                    tooltip: 'Export history CSV',
+                    onPressed: () => _exportHistory(context, history),
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete_sweep),
@@ -69,7 +126,23 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
       ),
       body: historyAsyncValue.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Text('Error: $err')),
+        error: (err, stack) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48),
+              const SizedBox(height: AppTheme.spacing8),
+              Text('Gagal memuat riwayat: $err', textAlign: TextAlign.center),
+              const SizedBox(height: AppTheme.spacing8),
+              FilledButton.icon(
+                onPressed: () =>
+                    ref.read(workoutHistoryProvider.notifier).loadHistory(),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Coba lagi'),
+              ),
+            ],
+          ),
+        ),
         data: (history) {
           final filteredHistory = WorkoutStatisticsService.filter(
             history,
@@ -93,11 +166,25 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 const SizedBox(height: AppTheme.spacing16),
                 _buildSearchAndFilters(context),
                 const SizedBox(height: AppTheme.spacing16),
-                _buildSummaryHeader(context, filteredHistory),
+                _buildSummaryHeader(context, history),
                 if (filteredHistory.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppTheme.spacing24),
-                    child: Center(child: Text('No matching history entries')),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppTheme.spacing24,
+                    ),
+                    child: Column(
+                      children: [
+                        const Text('No matching history entries'),
+                        const SizedBox(height: AppTheme.spacing8),
+                        TextButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _status = HistoryStatusFilter.all);
+                          },
+                          child: const Text('Tampilkan semua riwayat'),
+                        ),
+                      ],
+                    ),
                   ),
                 ListView.builder(
                   shrinkWrap: true,
@@ -126,9 +213,19 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
       children: [
         TextField(
           controller: _searchController,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Search history',
-            prefixIcon: Icon(Icons.search),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _searchController.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {});
+                    },
+                  ),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -200,18 +297,18 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
     List<WorkoutHistory> history,
   ) {
     final theme = Theme.of(context);
-    final totalSeconds = history.fold<int>(
-      0,
-      (sum, item) => sum + item.duration,
-    );
-    final weekStart = DateTime.now().subtract(
-      Duration(days: DateTime.now().weekday - 1),
-    );
+    final statistics = WorkoutStatisticsService.calculate(history);
+    final now = DateTime.now();
+    final weekStart = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: now.weekday - 1));
     final weeklyWorkouts = history
         .where(
-          (item) => item.completedAt.isAfter(
-            DateTime(weekStart.year, weekStart.month, weekStart.day),
-          ),
+          (item) =>
+              item.status != WorkoutHistoryStatus.abandoned &&
+              !item.completedAt.isBefore(weekStart),
         )
         .length;
 
@@ -230,6 +327,15 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (statistics.longestStreakDays > 0) ...[
+              const SizedBox(height: AppTheme.spacing4),
+              Text(
+                'Streak terpanjang: ${statistics.longestStreakDays} hari',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+              ),
+            ],
             const SizedBox(height: AppTheme.spacing12),
             Wrap(
               alignment: WrapAlignment.spaceAround,
@@ -240,8 +346,14 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 _buildStatItem(
                   context,
                   'Total Sesi',
-                  '${history.length}',
+                  '${statistics.sessionCount}',
                   Icons.fitness_center,
+                ),
+                _buildStatItem(
+                  context,
+                  'Selesai',
+                  '${statistics.completedSessionCount}',
+                  Icons.check_circle_outline,
                 ),
                 _buildStatItem(
                   context,
@@ -252,8 +364,14 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
                 _buildStatItem(
                   context,
                   'Total Waktu',
-                  '${totalSeconds ~/ 60}m',
+                  _formatDuration(statistics.activeTimeSeconds),
                   Icons.timer,
+                ),
+                _buildStatItem(
+                  context,
+                  'Streak',
+                  '${statistics.currentStreakDays} hari',
+                  Icons.local_fire_department_outlined,
                 ),
               ],
             ),
@@ -295,11 +413,14 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
     );
   }
 
-  Future<void> _exportHistory(BuildContext context) async {
+  Future<void> _exportHistory(
+    BuildContext context,
+    List<WorkoutHistory> entries,
+  ) async {
     try {
-      final encoded = await const BackupService().exportJson();
+      final csv = _buildHistoryCsv(entries);
       await SharePlus.instance.share(
-        ShareParams(text: encoded, subject: 'Warrieck history backup'),
+        ShareParams(text: csv, subject: 'Warrieck history'),
       );
     } on Object catch (error) {
       if (context.mounted) {
@@ -324,7 +445,16 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
     );
     if (!confirmed || !context.mounted) return;
 
-    ref.read(workoutHistoryProvider.notifier).clearAllHistory();
+    try {
+      await ref.read(workoutHistoryProvider.notifier).clearAllHistory();
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menghapus riwayat: $error')),
+      );
+      return;
+    }
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Semua riwayat workout telah dihapus')),
     );
@@ -374,24 +504,33 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Completed: ${DateFormat('MMM d, y • h:mm a').format(entry.completedAt)}',
+                'Tanggal: ${DateFormat('MMM d, y • h:mm a').format(entry.completedAt.toLocal())}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: AppTheme.spacing4),
               Text(
-                'Duration: ${entry.duration ~/ 60}m ${entry.duration % 60}s',
+                'Durasi: ${_formatDuration(entry.duration)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
               Text(
-                'Status: ${entry.status.name}',
+                'Status: ${_statusLabel(entry.status)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (entry.notes.trim().isNotEmpty)
+                Text(
+                  'Catatan: ${entry.notes.trim()}',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
               if (entry.totalRounds > 0)
                 Text(
                   'Rounds: ${entry.totalRounds}',
@@ -414,10 +553,16 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
               confirmLabel: 'Delete',
               destructive: true,
             );
-            if (confirmed && context.mounted) {
+            if (!confirmed || !context.mounted) return;
+            try {
               await ref
                   .read(workoutHistoryProvider.notifier)
                   .deleteHistoryEntry(entry.id);
+            } on Object catch (error) {
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Gagal menghapus riwayat: $error')),
+              );
             }
           },
         ),

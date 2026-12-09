@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -13,6 +15,11 @@ import 'workout_retention_provider.dart';
 
 const String _workoutsKey = 'workouts';
 const String _deletedWorkoutsKey = 'deleted_workouts';
+
+/// Raw records that failed to parse. They are preserved verbatim instead of
+/// being silently overwritten on the next load/save, so a corrupt entry can
+/// be inspected or recovered rather than vanishing without a trace.
+const String quarantinedWorkoutsKey = 'workouts_corrupt_v1';
 
 final workoutProvider =
     StateNotifierProvider<WorkoutNotifier, AsyncValue<List<Workout>>>((ref) {
@@ -67,17 +74,29 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
 
   List<Workout> _readLocalWorkouts(SharedPreferences prefs) {
     final workoutsJson = prefs.getStringList(_workoutsKey) ?? [];
-    return workoutsJson
+    final corrupt = <String>[];
+    final parsed = workoutsJson
         .map((json) {
           try {
             return Workout.fromJson(jsonDecode(json));
           } catch (error) {
             debugPrint('Error parsing workout: $error');
+            corrupt.add(json);
             return null;
           }
         })
         .whereType<Workout>()
         .toList();
+    if (corrupt.isNotEmpty) _quarantineCorrupt(prefs, corrupt);
+    return parsed;
+  }
+
+  void _quarantineCorrupt(SharedPreferences prefs, List<String> corrupt) {
+    final existing = prefs.getStringList(quarantinedWorkoutsKey) ?? const [];
+    final merged = <String>{...existing, ...corrupt};
+    if (merged.length != existing.length) {
+      unawaited(prefs.setStringList(quarantinedWorkoutsKey, merged.toList()));
+    }
   }
 
   Future<void> _saveWorkouts(
@@ -107,10 +126,17 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
         final deletedIds = SyncQueue.readIds(prefs, _deletedWorkoutsKey)
           ..remove(record.id);
         await SyncQueue.writeIds(prefs, _deletedWorkoutsKey, deletedIds);
-        final updated = [
-          ..._readLocalWorkouts(prefs).where((item) => item.id != record.id),
-          record,
-        ];
+        final current = _readLocalWorkouts(prefs);
+        final existingIndex = current.indexWhere(
+          (item) => item.id == record.id,
+        );
+        final updated = [...current];
+        if (existingIndex >= 0) {
+          // Editing a workout must not move it to the end of the library.
+          updated[existingIndex] = record;
+        } else {
+          updated.add(record);
+        }
         await _saveWorkouts(updated, prefs: prefs);
         state = AsyncValue.data(updated);
         await SyncQueue.markPending(prefs, SyncCollection.workouts, record.id);
@@ -132,7 +158,10 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
       }
     } catch (error, stackTrace) {
       debugPrint('Error $operation workout: $error');
-      state = AsyncValue.error(error, stackTrace);
+      if (!state.hasValue) state = AsyncValue.error(error, stackTrace);
+      // Surface the failure to the caller instead of letting a form pop
+      // as though the workout had been saved.
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
@@ -192,11 +221,12 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
       }
     } catch (error, stackTrace) {
       debugPrint('Error deleting workout: $error');
-      state = AsyncValue.error(error, stackTrace);
+      if (!state.hasValue) state = AsyncValue.error(error, stackTrace);
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
-  Workout createWorkout({
+  Future<Workout> createWorkout({
     required String name,
     required String description,
     required WorkoutType type,
@@ -206,7 +236,7 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
     int workTime = 20,
     int restTime = 10,
     int intervalTime = 60,
-  }) {
+  }) async {
     final workout = Workout(
       id: const Uuid().v4(),
       name: name,
@@ -220,7 +250,7 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
       intervalTime: intervalTime,
       updatedAt: _clock().toUtc(),
     );
-    addWorkout(workout);
+    await addWorkout(workout);
     return workout;
   }
 

@@ -10,6 +10,7 @@ import '../constants/constants.dart';
 import 'package:go_router/go_router.dart';
 import '../screens/add_workout_screen.dart';
 import '../widgets/app_page_shell.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/section_header.dart';
 
 class WorkoutDetailScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,96 @@ class WorkoutDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
+  String _typeLabel(WorkoutType type) {
+    return switch (type) {
+      WorkoutType.amrap => 'AMRAP',
+      WorkoutType.forTime => 'FOR TIME',
+      WorkoutType.tabata => 'TABATA',
+      WorkoutType.emom => 'EMOM',
+    };
+  }
+
+  String _categoryLabel(WorkoutCategory category) {
+    final name = category.name;
+    return name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1)}';
+  }
+
+  String _formatDuration(int seconds) {
+    if (seconds <= 0) return '0s';
+    if (seconds < 60) return '${seconds}s';
+    final minutes = seconds ~/ 60;
+    final remainder = seconds % 60;
+    if (minutes < 60) {
+      return remainder == 0 ? '${minutes}m' : '${minutes}m ${remainder}s';
+    }
+    final hours = minutes ~/ 60;
+    final minuteRemainder = minutes % 60;
+    return minuteRemainder == 0 ? '${hours}h' : '${hours}h ${minuteRemainder}m';
+  }
+
+  void _startWorkout(BuildContext context, WidgetRef ref, Workout workout) {
+    ref.read(workoutRetentionProvider.notifier).recordRecent(workout.id);
+    final typeParam = switch (workout.type) {
+      WorkoutType.amrap => 'amrap',
+      WorkoutType.forTime => 'fortime',
+      WorkoutType.tabata => 'tabata',
+      WorkoutType.emom => 'emom',
+    };
+    context.push('/workout-timer?id=${workout.id}&type=$typeParam');
+  }
+
+  Future<void> _duplicateWorkout(
+    BuildContext context,
+    WidgetRef ref,
+    Workout workout,
+  ) async {
+    try {
+      await ref.read(workoutProvider.notifier).duplicateWorkout(workout.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"${workout.name}" diduplikat'),
+          action: SnackBarAction(
+            label: 'LIHAT',
+            onPressed: () => context.go('/'),
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menduplikasi: $error')));
+    }
+  }
+
+  Future<void> _deleteWorkout(
+    BuildContext context,
+    WidgetRef ref,
+    Workout workout,
+  ) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Workout',
+      message:
+          'Hapus "${workout.name}"? Riwayat latihan yang sudah tercatat '
+          'tetap disimpan.',
+      confirmLabel: 'Hapus',
+      destructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+    try {
+      await ref.read(workoutProvider.notifier).deleteWorkout(workout.id);
+      if (!context.mounted) return;
+      context.pop();
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menghapus: $error')));
+    }
+  }
+
   void _editWorkout(BuildContext context, Workout workout, WidgetRef ref) {
     Navigator.push(
       context,
@@ -43,7 +134,29 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
     return workoutsAsyncValue.when(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (err, stack) => Scaffold(body: Center(child: Text('Error: $err'))),
+      error: (err, stack) => Scaffold(
+        appBar: AppBar(title: const Text('Workout Details')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppTheme.spacing24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 48),
+                const SizedBox(height: AppTheme.spacing16),
+                Text('Gagal memuat workout: $err', textAlign: TextAlign.center),
+                const SizedBox(height: AppTheme.spacing16),
+                FilledButton.icon(
+                  onPressed: () =>
+                      ref.read(workoutProvider.notifier).loadWorkouts(),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
       data: (workouts) {
         final matchingWorkouts = workouts.where(
           (w) => w.id == widget.workoutId,
@@ -99,31 +212,36 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
               IconButton(
                 icon: const Icon(Icons.play_arrow),
                 tooltip: 'Start Workout',
-                onPressed: () {
-                  ref
-                      .read(workoutRetentionProvider.notifier)
-                      .recordRecent(workout.id);
-                  switch (workout.type) {
-                    case WorkoutType.amrap:
-                      context.push(
-                        '/workout-timer?id=${workout.id}&type=amrap',
-                      );
-                      break;
-                    case WorkoutType.forTime:
-                      context.push(
-                        '/workout-timer?id=${workout.id}&type=fortime',
-                      );
-                      break;
-                    case WorkoutType.tabata:
-                      context.push(
-                        '/workout-timer?id=${workout.id}&type=tabata',
-                      );
-                      break;
-                    case WorkoutType.emom:
-                      context.push('/workout-timer?id=${workout.id}&type=emom');
-                      break;
+                onPressed: () => _startWorkout(context, ref, workout),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Aksi lainnya',
+                onSelected: (action) {
+                  switch (action) {
+                    case 'duplicate':
+                      _duplicateWorkout(context, ref, workout);
+                    case 'delete':
+                      _deleteWorkout(context, ref, workout);
                   }
                 },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'duplicate',
+                    child: ListTile(
+                      leading: Icon(Icons.copy),
+                      title: Text('Duplikat workout'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      leading: Icon(Icons.delete),
+                      title: Text('Hapus workout'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -145,30 +263,7 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () {
-                      switch (workout.type) {
-                        case WorkoutType.amrap:
-                          context.push(
-                            '/workout-timer?id=${workout.id}&type=amrap',
-                          );
-                          break;
-                        case WorkoutType.forTime:
-                          context.push(
-                            '/workout-timer?id=${workout.id}&type=fortime',
-                          );
-                          break;
-                        case WorkoutType.tabata:
-                          context.push(
-                            '/workout-timer?id=${workout.id}&type=tabata',
-                          );
-                          break;
-                        case WorkoutType.emom:
-                          context.push(
-                            '/workout-timer?id=${workout.id}&type=emom',
-                          );
-                          break;
-                      }
-                    },
+                    onPressed: () => _startWorkout(context, ref, workout),
                     child: const Text('Start Workout'),
                   ),
                 ),
@@ -192,28 +287,54 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: AppTheme.spacing16),
-          _buildInfoRow(
-            'Type',
-            workout.type.toString().split('.').last,
-            context,
-          ),
-          _buildInfoRow(
-            'Duration',
-            '${workout.duration ~/ 60} minutes',
-            context,
-          ),
+          _buildInfoRow('Type', _typeLabel(workout.type), context),
+          _buildInfoRow('Category', _categoryLabel(workout.category), context),
+          if (workout.type == WorkoutType.amrap)
+            _buildInfoRow(
+              'Duration',
+              _formatDuration(workout.duration),
+              context,
+            )
+          else if (workout.type == WorkoutType.forTime)
+            _buildInfoRow(
+              'Time cap',
+              workout.duration == 0
+                  ? 'No time cap'
+                  : _formatDuration(workout.duration),
+              context,
+            ),
           if (workout.type == WorkoutType.tabata) ...[
-            _buildInfoRow('Work Time', '${workout.workTime} seconds', context),
-            _buildInfoRow('Rest Time', '${workout.restTime} seconds', context),
+            _buildInfoRow(
+              'Work Time',
+              _formatDuration(workout.workTime),
+              context,
+            ),
+            _buildInfoRow(
+              'Rest Time',
+              _formatDuration(workout.restTime),
+              context,
+            ),
             _buildInfoRow('Rounds', workout.rounds.toString(), context),
           ] else if (workout.type == WorkoutType.emom) ...[
             _buildInfoRow(
               'Interval',
-              '${workout.intervalTime} seconds',
+              _formatDuration(workout.intervalTime),
               context,
             ),
             _buildInfoRow('Rounds', workout.rounds.toString(), context),
           ],
+          if (workout.transitionTime > 0)
+            _buildInfoRow(
+              'Transition',
+              _formatDuration(workout.transitionTime),
+              context,
+            ),
+          if (workout.restBetweenExercise > 0)
+            _buildInfoRow(
+              'Rest between exercises',
+              _formatDuration(workout.restBetweenExercise),
+              context,
+            ),
           const SizedBox(height: AppTheme.spacing8),
           Card.outlined(
             margin: EdgeInsets.zero,
@@ -301,7 +422,7 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
                         if (exercise.isTimed)
                           _buildExerciseDetail(
                             'Duration',
-                            '${exercise.duration} seconds',
+                            _formatDuration(exercise.duration),
                             context,
                           )
                         else

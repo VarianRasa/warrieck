@@ -1,10 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../constants/constants.dart';
@@ -33,8 +34,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _reminderEnabled = false;
   TimeOfDay _reminderTime = const TimeOfDay(hour: 7, minute: 0);
   bool _keepScreenOn = false;
+  bool _soundEnabled = true;
+  bool _vibrationEnabled = true;
   bool _loading = true;
-  bool _darkMode = ThemeModeNotifier.defaultIsDark;
 
   // State untuk expandable sections
   bool _showAppInfo = false;
@@ -47,48 +49,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _loadPrefs();
   }
 
-  Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final backend = ref.read(backendServiceProvider);
-    await SettingsService.ensureUpdatedAt(prefs);
-    final remoteSettings = await backend.fetchSettings();
-    if (remoteSettings != null) {
-      await backend.synchronizeSettings(preferences: prefs);
-    } else {
-      final localSettings = <String, dynamic>{
-        'dark_mode':
-            prefs.getBool('dark_mode') ?? ThemeModeNotifier.defaultIsDark,
-        'reminder_enabled': prefs.getBool('reminder_enabled') ?? false,
-        'reminder_hour': prefs.getInt('reminder_hour') ?? 7,
-        'reminder_minute': prefs.getInt('reminder_minute') ?? 0,
-        'keep_screen_on': prefs.getBool('keep_screen_on') ?? false,
-      };
-      await backend.persistLocalSettings(
-        localSettings,
-        preferences: prefs,
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-      );
-    }
-    if (!mounted) {
-      return;
-    }
+  ThemeMode _themeModeFromValues(Map<String, dynamic> values) {
+    final explicit = ThemeModeNotifier.themeModeFromSetting(
+      values['theme_mode'],
+    );
+    if (explicit != null) return explicit;
+    final isDark =
+        values['dark_mode'] as bool? ?? ThemeModeNotifier.defaultIsDark;
+    return isDark ? ThemeMode.dark : ThemeMode.light;
+  }
 
+  void _applySettingsValues(Map<String, dynamic> values) {
     setState(() {
-      // Load theme preference
-      _darkMode = prefs.getBool('dark_mode') ?? ThemeModeNotifier.defaultIsDark;
-
-      // Load reminder preferences
-      _reminderEnabled = prefs.getBool('reminder_enabled') ?? false;
-      final hour = prefs.getInt('reminder_hour') ?? 7;
-      final minute = prefs.getInt('reminder_minute') ?? 0;
-      _reminderTime = TimeOfDay(hour: hour, minute: minute);
-
-      // Load screen wake lock preferences
-      _keepScreenOn = prefs.getBool('keep_screen_on') ?? false;
-
+      _reminderEnabled = values['reminder_enabled'] as bool? ?? false;
+      _reminderTime = TimeOfDay(
+        hour: values['reminder_hour'] as int? ?? 7,
+        minute: values['reminder_minute'] as int? ?? 0,
+      );
+      _keepScreenOn = values['keep_screen_on'] as bool? ?? false;
+      _soundEnabled = values['sound_enabled'] as bool? ?? true;
+      _vibrationEnabled = values['vibration_enabled'] as bool? ?? true;
       _loading = false;
     });
+  }
 
+  Future<void> _applyLoadedSettingEffects() async {
     if (_keepScreenOn) {
       await wakelockService.enable();
     } else {
@@ -97,8 +82,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _scheduleReminder();
   }
 
-  Future<void> _saveThemePref(bool value) async {
-    await ref.read(themeModeProvider.notifier).toggleTheme(value);
+  /// Re-reads local settings after a backup restore replaced them, without
+  /// pulling remote settings over the restored values.
+  Future<void> _refreshLocalSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _applySettingsValues(SettingsService.readValues(prefs));
+    await ref.read(themeModeProvider.notifier).reload();
+    await _applyLoadedSettingEffects();
+  }
+
+  Future<void> _loadPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final backend = ref.read(backendServiceProvider);
+    await SettingsService.ensureUpdatedAt(prefs);
+    final remoteSettings = await backend.fetchSettings();
+    if (remoteSettings != null) {
+      await backend.synchronizeSettings(preferences: prefs);
+    } else {
+      final values = SettingsService.readValues(prefs);
+      final themeMode = _themeModeFromValues(values);
+      await backend.persistLocalSettings(
+        <String, dynamic>{
+          'dark_mode': themeMode == ThemeMode.dark,
+          'theme_mode': ThemeModeNotifier.themeModeToSetting(themeMode),
+          'reminder_enabled': values['reminder_enabled'] as bool? ?? false,
+          'reminder_hour': values['reminder_hour'] as int? ?? 7,
+          'reminder_minute': values['reminder_minute'] as int? ?? 0,
+          'keep_screen_on': values['keep_screen_on'] as bool? ?? false,
+          'sound_enabled': values['sound_enabled'] as bool? ?? true,
+          'vibration_enabled': values['vibration_enabled'] as bool? ?? true,
+        },
+        preferences: prefs,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+
+    _applySettingsValues(SettingsService.readValues(prefs));
+    await _applyLoadedSettingEffects();
+  }
+
+  Future<void> _saveThemeMode(ThemeMode mode) async {
+    try {
+      await ref.read(themeModeProvider.notifier).setThemeMode(mode);
+    } on Object catch (error) {
+      if (mounted) _showMessage('Tema gagal disimpan: $error');
+    }
   }
 
   Future<void> _saveReminderPrefs() async {
@@ -118,12 +150,76 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _reminderTime.minute,
       );
     } else {
-      await notificationService.flutterLocalNotificationsPlugin.cancel(0);
+      await notificationService.cancelReminders();
     }
+  }
+
+  /// Explains why notification permission is needed before the system
+  /// prompt appears, and offers app settings when permission was denied
+  /// permanently. Returns whether notifications may be scheduled.
+  Future<bool> _ensureNotificationPermission() async {
+    if (kIsWeb) {
+      if (mounted) {
+        _showMessage('Notifikasi terjadwal tidak tersedia di web.');
+      }
+      return false;
+    }
+    if (await notificationService.hasNotificationPermission()) return true;
+    if (!mounted) return false;
+
+    final allowRequest = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Izinkan notifikasi workout?'),
+        content: const Text(
+          'Warrieck memakai notifikasi hanya untuk reminder workout '
+          'harian dan tombol Mulai/Tunda pada notifikasi tersebut. '
+          'Sistem akan meminta izin setelah Anda melanjutkan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+    if (allowRequest != true || !mounted) return false;
+
+    final granted = await notificationService.requestNotificationPermissions();
+    if (granted || !mounted) return granted;
+
+    final openSettings = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Izin notifikasi belum aktif'),
+        content: const Text(
+          'Reminder tidak dapat ditampilkan sampai izin notifikasi '
+          'diaktifkan. Anda dapat mengaktifkannya dari pengaturan aplikasi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Buka Pengaturan'),
+          ),
+        ],
+      ),
+    );
+    if (openSettings == true) await openAppSettings();
+    return false;
   }
 
   // Fungsi untuk mengirim notifikasi test
   Future<void> _sendTestNotification() async {
+    if (!await _ensureNotificationPermission()) return;
     await notificationService.sendTestNotification();
   }
 
@@ -220,6 +316,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ref.read(savedTimersProvider.notifier).loadSavedTimers(),
         ref.read(workoutRetentionProvider.notifier).load(),
       ]);
+      await _refreshLocalSettings();
       if (mounted) _showMessage('Backup berhasil dipulihkan.');
     } on BackupValidationException catch (error) {
       if (mounted) _showMessage('Restore gagal: ${error.message}');
@@ -266,6 +363,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         (sync.lastSyncedAt == null
             ? 'Firebase opsional; data lokal tetap aktif.'
             : 'Sinkron terakhir ${_formatSyncDate(sync.lastSyncedAt!)}.');
+    final queueDetails = <String>[
+      if (sync.pendingOperationCount > 0)
+        '${sync.pendingOperationCount} operasi dalam antrean.',
+      if (sync.conflictCount > 0)
+        '${sync.conflictCount} konflik diselesaikan dengan data terbaru.',
+    ];
+    final subtitle = queueDetails.isEmpty
+        ? detail
+        : '$detail\n${queueDetails.join('\n')}';
 
     return Card(
       child: ListTile(
@@ -274,17 +380,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           color: colorScheme.primary,
         ),
         title: Text('Sinkronisasi: $status'),
-        subtitle: Text(
-          '$detail${sync.pendingOperationCount > 0 ? '\\n${sync.pendingOperationCount} operasi dalam antrean.' : ''}',
-        ),
-        isThreeLine: sync.pendingOperationCount > 0,
+        subtitle: Text(subtitle),
+        isThreeLine: queueDetails.isNotEmpty,
         trailing: sync.syncing
             ? const SizedBox(
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : TextButton(onPressed: _syncNow, child: const Text('Coba lagi')),
+            : TextButton(
+                onPressed: _syncNow,
+                child: Text(
+                  sync.lastError != null || sync.hasQueuedOperations
+                      ? 'Coba lagi'
+                      : 'Sinkronkan',
+                ),
+              ),
       ),
     );
   }
@@ -303,11 +414,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _onReminderChanged(bool value) async {
+    if (value && !await _ensureNotificationPermission()) return;
+    if (!mounted) return;
     setState(() {
       _reminderEnabled = value;
     });
     await _saveReminderPrefs();
     await _scheduleReminder();
+  }
+
+  Future<void> _onSoundEnabledChanged(bool value) async {
+    final previous = _soundEnabled;
+    setState(() => _soundEnabled = value);
+    try {
+      await ref.read(backendServiceProvider).persistLocalSettings({
+        'sound_enabled': value,
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _soundEnabled = previous);
+      _showMessage('Pengaturan suara gagal disimpan: $error');
+    }
+  }
+
+  Future<void> _onVibrationEnabledChanged(bool value) async {
+    final previous = _vibrationEnabled;
+    setState(() => _vibrationEnabled = value);
+    try {
+      await ref.read(backendServiceProvider).persistLocalSettings({
+        'vibration_enabled': value,
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _vibrationEnabled = previous);
+      _showMessage('Pengaturan getaran gagal disimpan: $error');
+    }
   }
 
   // Toggle layar tetap menyala
@@ -333,6 +474,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       initialTime: _reminderTime,
     );
     if (picked != null) {
+      if (_reminderEnabled && !await _ensureNotificationPermission()) {
+        return;
+      }
+      if (!mounted) return;
       setState(() {
         _reminderTime = picked;
       });
@@ -397,6 +542,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final themeMode = ref.watch(themeModeProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -410,20 +556,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Dark Mode Toggle
+                  // Theme mode: system, light, or dark.
                   Card(
                     margin: EdgeInsets.zero,
-                    child: SwitchListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppTheme.spacing16,
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppTheme.spacing16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tema aplikasi',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: AppTheme.spacing4),
+                          Text(
+                            'Sistem mengikuti pengaturan perangkat.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: AppTheme.spacing12),
+                          SegmentedButton<ThemeMode>(
+                            segments: const [
+                              ButtonSegment(
+                                value: ThemeMode.system,
+                                icon: Icon(Icons.brightness_auto_outlined),
+                                label: Text('Sistem'),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.light,
+                                icon: Icon(Icons.light_mode_outlined),
+                                label: Text('Terang'),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.dark,
+                                icon: Icon(Icons.dark_mode_outlined),
+                                label: Text('Gelap'),
+                              ),
+                            ],
+                            selected: {themeMode},
+                            onSelectionChanged: (selection) =>
+                                _saveThemeMode(selection.first),
+                            showSelectedIcon: false,
+                          ),
+                        ],
                       ),
-                      title: const Text('Dark Mode'),
-                      subtitle: const Text('Enable dark theme'),
-                      value: _darkMode,
-                      onChanged: (value) {
-                        setState(() => _darkMode = value);
-                        _saveThemePref(value);
-                      },
                     ),
                   ),
                   const SizedBox(height: AppTheme.spacing16),
@@ -521,6 +698,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         value: _keepScreenOn,
                         onChanged: _onKeepScreenOnChanged,
+                      ),
+
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 16),
+                      const SectionHeader(
+                        title: 'Isyarat Timer',
+                        subtitle:
+                            'Bunyi dan getaran saat fase atau ronde berganti.',
+                        icon: Icons.timer_outlined,
+                      ),
+                      const SizedBox(height: 16),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Suara Timer'),
+                        subtitle: const Text(
+                          'Putar bunyi pergantian fase dan selesai',
+                        ),
+                        value: _soundEnabled,
+                        onChanged: _onSoundEnabledChanged,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Getaran Timer'),
+                        subtitle: const Text(
+                          'Getar singkat saat fase atau ronde berganti',
+                        ),
+                        value: _vibrationEnabled,
+                        onChanged: _onVibrationEnabledChanged,
                       ),
 
                       const SizedBox(height: 24),

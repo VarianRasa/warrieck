@@ -11,6 +11,7 @@ import '../models/workout.dart';
 import '../models/workout_history.dart';
 import '../providers/workout_history_provider.dart';
 import '../providers/workout_provider.dart';
+import '../services/timer_cue_service.dart';
 import '../theme/app_theme.dart';
 import '../timer/timer_engine.dart';
 import '../timer/timer_session_controller.dart';
@@ -128,6 +129,12 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
         TimerEngine(savedPlan),
         store: store,
         now: _now,
+        onEvents: (events) => unawaited(
+          TimerCueService.handleEvents(
+            events,
+            player: _audioPlayer ??= AudioPlayer(),
+          ),
+        ),
       );
       _timerStore = store;
       _controller = controller;
@@ -171,6 +178,12 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
           TimerEngine(plan),
           store: _timerStore,
           now: _now,
+          onEvents: (events) => unawaited(
+            TimerCueService.handleEvents(
+              events,
+              player: _audioPlayer ??= AudioPlayer(),
+            ),
+          ),
         );
         _controller!.addListener(_onTimerChanged);
         _terminalHandled = false;
@@ -197,7 +210,46 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
     await _controller?.finish();
   }
 
+  Future<void> _recordAbandonedIfNeeded(TimerState state) async {
+    final workout = _selectedWorkout;
+    if (workout == null || state.isTerminal) return;
+    if (state.status != TimerSessionStatus.running &&
+        state.status != TimerSessionStatus.paused) {
+      return;
+    }
+    if (state.elapsed <= Duration.zero) return;
+    final completedExerciseCount = state.currentExerciseIndex;
+    final history = WorkoutHistory(
+      workoutId: workout.id,
+      workoutName: workout.name,
+      workoutType: workout.type.name,
+      workoutSnapshot: workout.toJson(),
+      startedAt: _startedAt,
+      completedAt: DateTime.now(),
+      duration: state.elapsed.inSeconds,
+      totalRounds: state.completedRounds,
+      status: WorkoutHistoryStatus.abandoned,
+      completedExercises: workout.exercises
+          .take(completedExerciseCount.clamp(0, workout.exercises.length))
+          .map((exercise) => exercise.name)
+          .toList(growable: false),
+      score: {
+        'elapsedSeconds': state.elapsed.inSeconds,
+        'remainingSeconds': state.remaining?.inSeconds,
+      },
+    );
+    try {
+      await ref.read(workoutHistoryProvider.notifier).addHistoryEntry(history);
+    } on Object catch (error) {
+      debugPrint('Error recording abandoned workout: $error');
+    }
+  }
+
   Future<void> _resetTimer() async {
+    final controller = _controller;
+    if (controller != null) {
+      await _recordAbandonedIfNeeded(controller.state);
+    }
     await _controller?.reset();
     _controller?.dispose();
     _controller = null;
@@ -221,8 +273,16 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
 
   Future<void> _finalizeWorkoutCompletion(TimerState timerState) async {
     await wakelockService.disableAfterSession();
+    // Save history before clearing persisted state: clearing first would
+    // lose the session entirely if the history write failed.
+    try {
+      await _saveWorkoutHistory(timerState);
+    } on Object catch (error) {
+      debugPrint('Error saving workout history: $error');
+      if (mounted) _showError('Sesi tidak tersimpan ke riwayat: $error');
+      return;
+    }
     await _controller?.clearPersistedState();
-    await _saveWorkoutHistory(timerState);
     await _playCompletionSound();
     if (mounted) _showCompletionDialog(timerState);
   }
@@ -258,6 +318,7 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
   }
 
   Future<void> _playCompletionSound() async {
+    if (!await TimerCueService.soundEnabled()) return;
     try {
       await (_audioPlayer ??= AudioPlayer()).play(
         AssetSource('sounds/timer_end.mp3'),
@@ -350,7 +411,9 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
         onStart: _startTimer,
         onPause: _pauseTimer,
         onFinish: _finishTimer,
-        canFinish: !isComplete && _workoutType == WorkoutType.forTime,
+        canFinish:
+            !isComplete &&
+            (isRunning || state.status == TimerSessionStatus.paused),
         onReset: _resetTimer,
       ),
     );

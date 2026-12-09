@@ -3,14 +3,16 @@ import 'package:warrieck/models/exercise.dart';
 import 'package:warrieck/models/workout.dart';
 import 'package:warrieck/models/workout_validation.dart';
 
-Exercise exercise({bool timed = false, int duration = 0}) => Exercise(
-  id: 'exercise-1',
-  name: 'Burpee',
-  description: '',
-  isTimed: timed,
-  duration: duration,
-  sets: 1,
-);
+Exercise exercise({bool timed = false, int duration = 0, int reps = 10}) =>
+    Exercise(
+      id: 'exercise-1',
+      name: 'Burpee',
+      description: '',
+      isTimed: timed,
+      duration: duration,
+      reps: reps,
+      sets: 1,
+    );
 
 Workout workout({
   WorkoutType type = WorkoutType.forTime,
@@ -70,6 +72,20 @@ void main() {
     expect(
       () => WorkoutValidator.validateExercise(
         exercise(timed: true, duration: 30),
+      ),
+      returnsNormally,
+    );
+  });
+
+  test('rep-based exercises require a positive rep count', () {
+    expect(
+      () => WorkoutValidator.validateExercise(exercise(reps: 0)),
+      throwsA(isA<WorkoutValidationException>()),
+    );
+    // Timed exercises are prescribed by duration, so reps stay neutral.
+    expect(
+      () => WorkoutValidator.validateExercise(
+        exercise(timed: true, duration: 30, reps: 0),
       ),
       returnsNormally,
     );

@@ -28,19 +28,30 @@ class _SaveTimerDialogState extends ConsumerState<SaveTimerDialog> {
     super.dispose();
   }
 
-  void _saveTimer() {
-    if (_formKey.currentState!.validate()) {
-      final timer = SavedTimer(
-        id: const Uuid().v4(),
-        name: _nameController.text.trim(),
-        type: widget.type,
-        settings: widget.settings,
-        savedAt: DateTime.now(),
-      );
+  bool _saving = false;
 
-      ref.read(savedTimersProvider.notifier).saveTimer(timer);
-      Navigator.of(context).pop();
+  Future<void> _saveTimer() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final timer = SavedTimer(
+      id: const Uuid().v4(),
+      name: _nameController.text.trim(),
+      type: widget.type,
+      settings: widget.settings,
+      savedAt: DateTime.now(),
+    );
+
+    try {
+      await ref.read(savedTimersProvider.notifier).saveTimer(timer);
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menyimpan timer: $error')),
+        );
+      }
+      return;
     }
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -63,6 +74,15 @@ class _SaveTimerDialogState extends ConsumerState<SaveTimerDialog> {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter a name';
             }
+            final normalized = value.trim().toLowerCase();
+            final duplicate = ref
+                .watch(savedTimersProvider)
+                .any(
+                  (timer) =>
+                      timer.type == widget.type &&
+                      timer.name.trim().toLowerCase() == normalized,
+                );
+            if (duplicate) return 'A timer with this name already exists';
             return null;
           },
         ),
@@ -72,7 +92,10 @@ class _SaveTimerDialogState extends ConsumerState<SaveTimerDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _saveTimer, child: const Text('Save')),
+        FilledButton(
+          onPressed: _saving ? null : _saveTimer,
+          child: Text(_saving ? 'Menyimpan...' : 'Save'),
+        ),
       ],
     );
   }
