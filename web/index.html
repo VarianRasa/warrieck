@@ -33,6 +33,26 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    // Remove any legacy Flutter service worker and its caches. The current
+    // build no longer ships a service worker; stale workers from older
+    // deploys can serve outdated resources and cause a blank page in
+    // browsers that visited the site before. Running this from the page
+    // does not depend on the browser's throttled service-worker update
+    // checks. It is a no-op once no registration exists.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (registrations) {
+        registrations.forEach(function (registration) {
+          registration.unregister();
+        });
+      }).catch(function () {});
+    }
+    if (window.caches) {
+      caches.keys().then(function (keys) {
+        keys.forEach(function (key) { caches.delete(key); });
+      }).catch(function () {});
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
