@@ -71,44 +71,42 @@ class _AnimatedCardState extends State<AnimatedCard>
         ? borderRadius
         : BorderRadius.circular(AppTheme.radiusLarge);
 
+    // Paper sheets do not scale on hover; the hairline frame darkens to ink
+    // instead, matching the flat printed-panel language.
     return MouseRegion(
       onEnter: (_) => _handleHover(true),
       onExit: (_) => _handleHover(false),
       child: AnimatedBuilder(
         animation: _scaleAnimation,
-        builder: (context, child) => Transform.scale(
-          scale: _scaleAnimation.value,
-          child: Card(
-            elevation: _isHovered
-                ? (widget.elevation ??
-                          theme.cardTheme.elevation ??
-                          AppTheme.elevationMedium) +
-                      1
-                : widget.elevation ??
-                      theme.cardTheme.elevation ??
-                      AppTheme.elevationMedium,
-            color: widget.backgroundColor ?? theme.cardTheme.color,
-            surfaceTintColor: theme.cardTheme.surfaceTintColor,
-            shape: RoundedRectangleBorder(borderRadius: cardBorderRadius),
-            clipBehavior: Clip.antiAlias,
-            child: Semantics(
-              container: true,
-              button: widget.onTap != null,
-              enabled: widget.onTap != null,
-              child: InkWell(
-                onTap: widget.onTap,
-                onTapDown: (_) => _controller.forward(),
-                onTapUp: (_) => _controller.reverse(),
-                onTapCancel: () => _controller.reverse(),
-                borderRadius: cardBorderRadius,
-                focusColor: colorScheme.primary.withValues(alpha: 0.12),
-                splashColor: colorScheme.primary.withValues(alpha: 0.12),
-                child: Padding(
-                  padding:
-                      widget.padding ??
-                      const EdgeInsets.all(AppTheme.spacing16),
-                  child: child,
-                ),
+        builder: (context, child) => Card(
+          elevation: 0,
+          color: widget.backgroundColor ?? theme.cardTheme.color,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: cardBorderRadius,
+            side: BorderSide(
+              color: _isHovered
+                  ? colorScheme.onSurface
+                  : colorScheme.outlineVariant,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            container: true,
+            button: widget.onTap != null,
+            enabled: widget.onTap != null,
+            child: InkWell(
+              onTap: widget.onTap,
+              onTapDown: (_) => _controller.forward(),
+              onTapUp: (_) => _controller.reverse(),
+              onTapCancel: () => _controller.reverse(),
+              borderRadius: cardBorderRadius,
+              focusColor: colorScheme.primary.withValues(alpha: 0.12),
+              splashColor: colorScheme.primary.withValues(alpha: 0.12),
+              child: Padding(
+                padding:
+                    widget.padding ?? const EdgeInsets.all(AppTheme.spacing16),
+                child: child,
               ),
             ),
           ),

@@ -38,7 +38,15 @@ class SectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: theme.colorScheme.primary),
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          ),
+          child: Icon(icon, size: 18, color: theme.colorScheme.onSurface),
+        ),
         const SizedBox(width: AppTheme.spacing12),
         Expanded(child: titleBlock),
       ],

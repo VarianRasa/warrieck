@@ -298,6 +298,7 @@ class _TabataSetupScreenState extends ConsumerState<TabataSetupScreen> {
 
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
@@ -380,6 +381,7 @@ class _TabataSetupScreenState extends ConsumerState<TabataSetupScreen> {
         : context.workoutColors.rest;
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(

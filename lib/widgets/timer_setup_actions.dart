@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../constants/constants.dart';
 
+/// Setup actions in the reference vocabulary: the start action is the full
+/// black bar (the comp's SAVE strip, widened to a button); reset stays a
+/// quiet outlined peer.
 class TimerSetupActions extends StatelessWidget {
   final VoidCallback onStart;
   final VoidCallback onReset;
@@ -18,20 +21,26 @@ class TimerSetupActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: AppTheme.controlGap,
-      runSpacing: AppTheme.controlGap,
+    return Row(
       children: [
         OutlinedButton.icon(
           onPressed: onReset,
           icon: const Icon(Icons.refresh),
           label: Text(resetLabel),
         ),
-        FilledButton.icon(
-          onPressed: onStart,
-          icon: const Icon(Icons.play_arrow),
-          label: Text(startLabel),
+        const SizedBox(width: AppTheme.controlGap),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: onStart,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              ),
+            ),
+            icon: const Icon(Icons.play_arrow),
+            label: Text(startLabel),
+          ),
         ),
       ],
     );

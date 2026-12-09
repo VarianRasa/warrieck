@@ -179,6 +179,7 @@ class _ForTimeSetupScreenState extends ConsumerState<ForTimeSetupScreen> {
     final accent = context.workoutColors.forTime;
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
@@ -255,6 +256,7 @@ class _ForTimeSetupScreenState extends ConsumerState<ForTimeSetupScreen> {
     final accent = context.workoutColors.forTime;
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(

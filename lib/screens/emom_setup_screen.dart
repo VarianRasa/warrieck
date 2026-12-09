@@ -218,6 +218,7 @@ class _EmomSetupScreenState extends ConsumerState<EmomSetupScreen> {
 
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
@@ -310,6 +311,7 @@ class _EmomSetupScreenState extends ConsumerState<EmomSetupScreen> {
 
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(

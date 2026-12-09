@@ -17,16 +17,22 @@ class AppTheme {
   static const double spacing40 = 40.0;
   static const double spacing48 = 48.0;
 
-  // Border radius
-  static const double radiusSmall = 8.0;
-  static const double radiusMedium = 12.0;
-  static const double radiusLarge = 16.0;
-  static const double radiusXLarge = 24.0;
+  // Border radius — the reference panel language is near-square: hairline
+  // frames with a small radius, pills only for circular actions.
+  static const double radiusSmall = 4.0;
+  static const double radiusMedium = 8.0;
+  static const double radiusLarge = 10.0;
+  static const double radiusXLarge = 12.0;
 
-  // Elevation
-  static const double elevationSmall = 2.0;
-  static const double elevationMedium = 4.0;
+  // Elevation — paper sheets stay flat; only dialogs lift.
+  static const double elevationSmall = 0.0;
+  static const double elevationMedium = 1.0;
   static const double elevationLarge = 8.0;
+
+  // Panel frame (reference comp): outer sheet inset from the page ground.
+  static const double panelOuterMargin = 10.0;
+  static const double panelBorderWidth = 1.0;
+  static const double hairlineWidth = 1.0;
 
   // Layout and responsive breakpoints
   static const double breakpointMedium = 600.0;

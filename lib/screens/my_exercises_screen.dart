@@ -496,10 +496,7 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
         final theme = Theme.of(context);
         final colorScheme = theme.colorScheme;
         final cardRadius = BorderRadius.circular(AppTheme.radiusMedium);
-        final cardColor = Color.alphaBlend(
-          color.withValues(alpha: isHovered ? 0.12 : 0.06),
-          colorScheme.surfaceContainerLow,
-        );
+        final cardColor = colorScheme.surfaceContainerLowest;
 
         void openSetup() {
           switch (type) {
@@ -526,8 +523,9 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: cardRadius,
               side: BorderSide(
-                color: isHovered ? color : colorScheme.outlineVariant,
-                width: isHovered ? 2 : 1,
+                color: isHovered
+                    ? colorScheme.onSurface
+                    : colorScheme.outlineVariant,
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -539,42 +537,51 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                   isDesktop ? AppTheme.spacing20 : AppTheme.spacing16,
                 ),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        AnimatedScale(
-                          duration: AppTheme.shortAnimation,
-                          scale: isHovered ? 1.08 : 1.0,
-                          child: Material(
-                            color: color,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.radiusMedium,
+                        // Paper tile: hairline square, ink glyph, and the
+                        // format hue demoted to a 3px tick under the tile.
+                        Column(
+                          children: [
+                            Container(
+                              width: isDesktop ? 56 : 40,
+                              height: isDesktop ? 56 : 40,
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: colorScheme.outlineVariant,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.radiusMedium,
+                                ),
                               ),
-                            ),
-                            child: SizedBox(
-                              width: isDesktop ? 56 : 48,
-                              height: isDesktop ? 56 : 48,
                               child: Icon(
                                 icon,
-                                size: isDesktop ? 30 : 26,
-                                color: AppThemeData.onColor(color),
+                                size: isDesktop ? 28 : 22,
+                                color: colorScheme.onSurface,
                               ),
                             ),
-                          ),
+                            const SizedBox(height: AppTheme.spacing4),
+                            Container(
+                              width: isDesktop ? 56 : 40,
+                              height: 3,
+                              color: color,
+                            ),
+                          ],
                         ),
                         Icon(
                           Icons.arrow_outward,
                           size: 20,
-                          color: color.withValues(
-                            alpha: isHovered ? 1.0 : 0.72,
-                          ),
+                          color: isHovered
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppTheme.spacing16),
+                    const SizedBox(height: AppTheme.spacing8),
                     Text(
                       title,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -591,10 +598,14 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: AppTheme.spacing12),
+                    const SizedBox(height: AppTheme.spacing8),
                     Row(
                       children: [
-                        Icon(Icons.play_arrow, size: 16, color: color),
+                        Icon(
+                          Icons.play_arrow,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
                         const SizedBox(width: AppTheme.spacing4),
                         Text(
                           'START SESSION',

@@ -46,7 +46,8 @@ void main() {
 
     await tester.tap(find.text('Start'));
     await tester.pump();
-    expect(find.text('01:00'), findsOneWidget);
+    // The readout is printed twice by design: hero numerals + REMAINING cell.
+    expect(find.text('01:00'), findsWidgets);
 
     current = current.add(const Duration(seconds: 1));
     await tester.pump(const Duration(milliseconds: 250));
@@ -131,10 +132,10 @@ void main() {
     await tester.ensureVisible(find.text('Start'));
     await tester.tap(find.text('Start'));
     await tester.pump();
-    expect(find.text('01:00'), findsOneWidget);
+    expect(find.text('01:00'), findsWidgets);
 
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('00:59'), findsOneWidget);
+    expect(find.text('00:59'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
     router.dispose();
   });

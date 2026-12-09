@@ -455,6 +455,14 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
             supportingText: 'Elapsed time • Round ${state.currentRound}',
             accentColor: accent,
             icon: isRunning(state) ? Icons.play_arrow : Icons.pause,
+            progress:
+                state.phaseDuration != null &&
+                    state.remaining != null &&
+                    state.phaseDuration! > Duration.zero
+                ? 1 -
+                      state.remaining!.inSeconds /
+                          state.phaseDuration!.inSeconds
+                : null,
           ),
           if (phase != null) ...[
             const SizedBox(height: AppTheme.spacing16),

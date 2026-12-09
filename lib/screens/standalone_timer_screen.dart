@@ -462,9 +462,27 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
 
   Widget _buildSetupView() {
     final accent = _accent(context);
+    final preview = TimerDisplay(
+      time: _setupDisplay,
+      label: _setupLabel,
+      supportingText: _setupSupportingText,
+      accentColor: accent,
+      icon: _icon,
+      prominent: false,
+    );
+    final settings = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildSettingsCard(),
+        const SizedBox(height: AppTheme.spacing24),
+        TimerSetupActions(onReset: _resetConfiguration, onStart: _startSession),
+      ],
+    );
     return AppPageShell(
       scrollable: false,
-      maxWidth: AppTheme.formMaxWidth,
+      framed: false,
+      maxWidth: AppTheme.timerMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -475,23 +493,52 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
             icon: _icon,
           ),
           const SizedBox(height: AppTheme.spacing24),
-          TimerDisplay(
-            time: _setupDisplay,
-            label: _setupLabel,
-            supportingText: _setupSupportingText,
-            accentColor: accent,
-            icon: _icon,
-            prominent: false,
-          ),
-          const SizedBox(height: AppTheme.spacing16),
-          _buildSettingsCard(),
-          const SizedBox(height: AppTheme.spacing24),
-          TimerSetupActions(
-            onReset: _resetConfiguration,
-            onStart: _startSession,
+          // Reference comp on wide screens: readout left, setting rows
+          // right, divided by one vertical hairline. Stacked on phones.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 760) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    preview,
+                    const SizedBox(height: AppTheme.spacing16),
+                    settings,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: preview),
+                  Container(
+                    width: AppTheme.hairlineWidth,
+                    height: 320,
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.spacing24,
+                    ),
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                  Expanded(flex: 4, child: settings),
+                ],
+              );
+            },
           ),
         ],
       ),
+    );
+  }
+
+  /// Flat hairline panel for one setting group (replaces raised cards).
+  Widget _settingPanel(Widget child) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 
@@ -513,8 +560,8 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       case TimerMode.forTime:
         return Column(
           children: [
-            Card.outlined(
-              child: CheckboxListTile(
+            _settingPanel(
+              CheckboxListTile(
                 value: _noTimeCap,
                 title: const Text('No time cap'),
                 subtitle: const Text('Count up until you choose to finish.'),
@@ -589,8 +636,8 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
   }
 
   Widget _roundCard(ThemeData theme) {
-    return Card.outlined(
-      child: Padding(
+    return _settingPanel(
+      Padding(
         padding: const EdgeInsets.all(AppTheme.spacing16),
         child: Row(
           children: [
@@ -626,8 +673,8 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     ValueChanged<int> onSecondsChanged, {
     bool enabled = true,
   }) {
-    return Card.outlined(
-      child: Padding(
+    return _settingPanel(
+      Padding(
         padding: const EdgeInsets.all(AppTheme.spacing16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,6 +723,7 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     final isComplete = state.isTerminal;
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
@@ -697,7 +745,11 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
             supportingText: _supportingText(state),
             accentColor: _phaseAccent(context, state, isRunning),
             icon: isRunning ? Icons.play_arrow : Icons.pause,
+            progress: _phaseProgress(state),
+            restMarkers: _restMarkers(state),
           ),
+          const SizedBox(height: AppTheme.spacing24),
+          _buildRunStats(state, display),
           const SizedBox(height: AppTheme.spacing24),
           TimerControls(
             isRunning: isRunning,
@@ -708,6 +760,73 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
             canFinish: !isComplete,
             onReset: _resetSession,
           ),
+        ],
+      ),
+    );
+  }
+
+  double? _phaseProgress(TimerState state) {
+    final total = state.phaseDuration;
+    final remaining = state.remaining;
+    if (total == null || remaining == null || total <= Duration.zero) {
+      return null;
+    }
+    return 1 - remaining.inSeconds / total.inSeconds;
+  }
+
+  List<double> _restMarkers(TimerState state) {
+    if (widget.mode != TimerMode.tabata) return const [];
+    final work = _workMinutes * 60 + _workSeconds;
+    final rest = _restMinutes * 60 + _restSeconds;
+    if (work + rest <= 0) return const [];
+    return [work / (work + rest)];
+  }
+
+  /// Bottom cells of the reference comp: REMAINING readout and the cycle
+  /// count, printed large under one hairline.
+  Widget _buildRunStats(TimerState state, String display) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final cycles = switch (widget.mode) {
+      TimerMode.tabata || TimerMode.emom => '${state.currentRound}/$_rounds',
+      _ => _formatTime(state.elapsed.inSeconds),
+    };
+    final cyclesLabel = switch (widget.mode) {
+      TimerMode.tabata || TimerMode.emom => 'CYCLES',
+      _ => 'ELAPSED',
+    };
+    Widget cell(String label, String value) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing4),
+          Text(
+            value,
+            style: theme.textTheme.headlineLarge?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.only(top: AppTheme.spacing16),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: cell('REMAINING', display)),
+          Expanded(child: cell(cyclesLabel, cycles)),
         ],
       ),
     );

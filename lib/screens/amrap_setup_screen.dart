@@ -168,6 +168,7 @@ class _AmrapSetupScreenState extends ConsumerState<AmrapSetupScreen> {
 
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
@@ -246,6 +247,7 @@ class _AmrapSetupScreenState extends ConsumerState<AmrapSetupScreen> {
 
     return AppPageShell(
       scrollable: false,
+      framed: false,
       maxWidth: AppTheme.formMaxWidth,
       padding: EdgeInsets.zero,
       child: Column(
