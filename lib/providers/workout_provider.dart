@@ -153,7 +153,7 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
       } else {
         await SyncQueue.recordError(
           prefs,
-          'Workout sync is queued until Firebase is available.',
+          'Sinkronisasi workout menunggu Firebase tersedia.',
         );
       }
     } catch (error, stackTrace) {
@@ -216,7 +216,7 @@ class WorkoutNotifier extends StateNotifier<AsyncValue<List<Workout>>> {
       } else {
         await SyncQueue.recordError(
           prefs,
-          'Workout deletion is queued until Firebase is available.',
+          'Penghapusan workout menunggu Firebase tersedia.',
         );
       }
     } catch (error, stackTrace) {

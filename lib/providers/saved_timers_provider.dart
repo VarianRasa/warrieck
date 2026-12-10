@@ -105,7 +105,7 @@ class SavedTimersNotifier extends StateNotifier<List<SavedTimer>> {
     } else {
       await SyncQueue.recordError(
         prefs,
-        'Saved timer sync is queued until Firebase is available.',
+        'Sinkronisasi timer tersimpan menunggu Firebase tersedia.',
       );
     }
   }
@@ -143,7 +143,7 @@ class SavedTimersNotifier extends StateNotifier<List<SavedTimer>> {
     } else {
       await SyncQueue.recordError(
         prefs,
-        'Saved timer sync is queued until Firebase is available.',
+        'Sinkronisasi timer tersimpan menunggu Firebase tersedia.',
       );
     }
   }
@@ -175,7 +175,7 @@ class SavedTimersNotifier extends StateNotifier<List<SavedTimer>> {
     } else {
       await SyncQueue.recordError(
         prefs,
-        'Saved timer deletion is queued until Firebase is available.',
+        'Penghapusan timer tersimpan menunggu Firebase tersedia.',
       );
     }
   }

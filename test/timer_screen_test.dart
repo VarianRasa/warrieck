@@ -210,6 +210,44 @@ void main() {
       expect(find.text('00:58'), findsOneWidget);
     },
   );
+
+  testWidgets('wide setup divider spans the full settings column', (
+    tester,
+  ) async {
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: StandaloneTimerScreen(
+            mode: TimerMode.tabata,
+            savedTimerType: 'tabata',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final dividerRect = tester.getRect(
+      find.byKey(const Key('timer-setup-divider')),
+    );
+    final previewRect = tester.getRect(find.byType(TimerDisplay));
+    final startRect = tester.getRect(
+      find.widgetWithText(FilledButton, 'Start'),
+    );
+    // The hairline divides readout from settings, so it runs from the
+    // preview's top edge to the bottom of the settings column (whose last
+    // row is the Start bar) instead of ending at a fixed height.
+    expect(dividerRect.top, closeTo(previewRect.top, 1));
+    expect(dividerRect.bottom, closeTo(startRect.bottom, 1));
+    expect(dividerRect.height, greaterThan(320));
+  });
 }
 
 class _EmptyWorkoutNotifier extends WorkoutNotifier {

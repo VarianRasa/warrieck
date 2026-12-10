@@ -353,7 +353,7 @@ class BackendService implements SyncBackend {
     } else {
       await SyncQueue.recordError(
         prefs,
-        'Settings sync is queued until Firebase is available.',
+        'Sinkronisasi pengaturan menunggu Firebase tersedia.',
       );
     }
     return synced;

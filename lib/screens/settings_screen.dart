@@ -554,7 +554,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           : AppPageShell(
               maxWidth: AppTheme.formMaxWidth,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Theme mode: system, light, or dark.
                   Card(
@@ -632,13 +632,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  const SectionHeader(
-                    title: 'Pengaturan Aplikasi',
-                    subtitle: 'Sesuaikan pengalaman workout Anda',
-                    icon: Icons.tune,
-                  ),
-
                   const SizedBox(height: 24),
 
                   // Settings sections

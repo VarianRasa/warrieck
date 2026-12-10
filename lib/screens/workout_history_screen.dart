@@ -262,6 +262,10 @@ class _WorkoutHistoryScreenState extends ConsumerState<WorkoutHistoryScreen> {
   Widget _buildEmptyState(BuildContext context) {
     final theme = Theme.of(context);
     return AppPageShell(
+      // Non-scrollable so the sheet fills the viewport and the empty
+      // state stays centred in a full-height frame instead of shrinking
+      // to its content height above the page ground.
+      scrollable: false,
       alignment: Alignment.center,
       child: SizedBox(
         height: 360,

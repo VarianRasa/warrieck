@@ -145,7 +145,7 @@ class WorkoutHistoryNotifier
       } else {
         await SyncQueue.recordError(
           prefs,
-          'Workout history sync is queued until Firebase is available.',
+          'Sinkronisasi riwayat workout menunggu Firebase tersedia.',
         );
       }
     } catch (error, stackTrace) {
@@ -183,7 +183,7 @@ class WorkoutHistoryNotifier
       } else {
         await SyncQueue.recordError(
           prefs,
-          'Workout history deletion is queued until Firebase is available.',
+          'Penghapusan riwayat workout menunggu Firebase tersedia.',
         );
       }
     } catch (error, stackTrace) {
@@ -223,7 +223,7 @@ class WorkoutHistoryNotifier
       } else {
         await SyncQueue.recordError(
           prefs,
-          'Workout history deletion is queued until Firebase is available.',
+          'Penghapusan riwayat workout menunggu Firebase tersedia.',
         );
       }
     } catch (error, stackTrace) {

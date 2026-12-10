@@ -507,20 +507,22 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
                   ],
                 );
               }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 5, child: preview),
-                  Container(
-                    width: AppTheme.hairlineWidth,
-                    height: 320,
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.spacing24,
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 5, child: preview),
+                    Container(
+                      key: const Key('timer-setup-divider'),
+                      width: AppTheme.hairlineWidth,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: AppTheme.spacing24,
+                      ),
+                      color: Theme.of(context).colorScheme.outlineVariant,
                     ),
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  Expanded(flex: 4, child: settings),
-                ],
+                    Expanded(flex: 4, child: settings),
+                  ],
+                ),
               );
             },
           ),
