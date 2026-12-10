@@ -122,8 +122,13 @@ class AppThemeData {
   /// AA contrast on light surfaces.
   static const _lightScheme = ColorScheme(
     brightness: Brightness.light,
-    primary: Color(0xFF00C8FF),
-    onPrimary: Color(0xFF002B38),
+    // Deepened cyan: the dark scheme's #00C8FF reaches only ~1.7:1 as a
+    // foreground on light surfaces, which fails WCAG AA wherever primary is
+    // used as text/icon color (buttons, tabs, tags). #00719E — the same
+    // deepened value WorkoutColors.light uses — reaches ~4.6-5.5:1 while
+    // white onPrimary keeps filled-button contrast.
+    primary: Color(0xFF00719E),
+    onPrimary: Color(0xFFFFFFFF),
     primaryContainer: Color(0xFFBEE9FF),
     onPrimaryContainer: Color(0xFF003546),
     secondary: Color(0xFF5B3DF0),
@@ -583,7 +588,7 @@ class AppThemeData {
           color: scheme.onPrimary,
           fontWeight: FontWeight.w600,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       listTileTheme: ListTileThemeData(
         iconColor: scheme.onSurfaceVariant,

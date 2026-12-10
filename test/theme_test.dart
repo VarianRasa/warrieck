@@ -12,9 +12,11 @@ void main() {
     expect(darkTheme.useMaterial3, isTrue);
     expect(lightTheme.brightness, Brightness.light);
     expect(darkTheme.brightness, Brightness.dark);
-    // Neo-Brutal keeps the emblem cyan as the primary in both schemes;
-    // the schemes differ through their surfaces instead.
-    expect(lightTheme.colorScheme.primary, const Color(0xFF00C8FF));
+    // Dark keeps the emblem cyan as primary. Light deepens it to #00719E
+    // (the WorkoutColors.light cyan): #00C8FF as a foreground on light
+    // surfaces reaches only ~1.7:1, below WCAG AA. See the contrast pairs
+    // asserted in design_review_gaps_test.dart.
+    expect(lightTheme.colorScheme.primary, const Color(0xFF00719E));
     expect(darkTheme.colorScheme.primary, const Color(0xFF00C8FF));
     expect(
       lightTheme.colorScheme.surfaceContainerLowest,

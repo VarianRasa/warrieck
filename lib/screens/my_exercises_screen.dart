@@ -218,6 +218,11 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                     final cols = constraints.maxWidth >= 1020
                         ? 3
                         : (constraints.maxWidth >= 700 ? 2 : 1);
+                    // Cells grow taller as the text scale rises so card
+                    // content keeps room instead of overflowing the fixed
+                    // aspect ratio (ratio 100 baseline = scale 1.0).
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(100) / 100;
                     return GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -225,7 +230,8 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                         crossAxisCount: cols,
                         crossAxisSpacing: AppTheme.spacing16,
                         mainAxisSpacing: AppTheme.spacing16,
-                        childAspectRatio: cols == 1 ? 2.4 : 1.55,
+                        childAspectRatio:
+                            (cols == 1 ? 2.4 : 1.55) / scale.clamp(1, 3),
                       ),
                       itemCount: filteredWorkouts.length,
                       itemBuilder: (context, index) => _buildRoutineCard(
@@ -255,79 +261,96 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final author = quote['author'];
+    final quoteText = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'DAILY FOCUS',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.secondary,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
+          ),
+        ),
+        const SizedBox(height: AppTheme.spacing8),
+        Text(
+          quote['quote']!,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: AppTheme.spacing4),
+        Text(
+          author == null || author == 'Unknown'
+              ? 'Jump straight into your next session.'
+              : '— $author',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    final roundsChip = Container(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border.all(
+          color: scheme.outlineVariant,
+          width: AppTheme.borderWidth,
+        ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            stats == null ? '00:20' : '00:20',
+            style: theme.textTheme.headlineMedium?.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Text(
+            '8 ROUNDS',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ],
+      ),
+    );
     return NeoPanel(
       padding: const EdgeInsets.all(26),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // On narrow cards (or at the largest text scales) the rounds
+              // chip no longer fits beside the quote; stack it below.
+              if (constraints.maxWidth < 560) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'DAILY FOCUS',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.secondary,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.spacing8),
-                    Text(
-                      quote['quote']!,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.spacing4),
-                    Text(
-                      author == null || author == 'Unknown'
-                          ? 'Jump straight into your next session.'
-                          : '— $author',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
+                    quoteText,
+                    const SizedBox(height: AppTheme.spacing16),
+                    roundsChip,
                   ],
-                ),
-              ),
-              const SizedBox(width: AppTheme.spacing16),
-              Container(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLowest,
-                  border: Border.all(
-                    color: scheme.outlineVariant,
-                    width: AppTheme.borderWidth,
-                  ),
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      stats == null ? '00:20' : '00:20',
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    Text(
-                      '8 ROUNDS',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: quoteText),
+                  const SizedBox(width: AppTheme.spacing16),
+                  roundsChip,
+                ],
+              );
+            },
           ),
           const SizedBox(height: AppTheme.spacing16),
           Divider(color: scheme.outlineVariant, height: 1),
@@ -344,10 +367,16 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                   ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => context.push('/tabata-setup'),
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const Text('Open Timer Studio'),
+              Flexible(
+                child: TextButton.icon(
+                  onPressed: () => context.push('/tabata-setup'),
+                  icon: const Icon(Icons.arrow_forward, size: 16),
+                  label: const Text(
+                    'Open Timer Studio',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ],
           ),
@@ -467,10 +496,13 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
             ),
           ),
         ),
-        Text(
-          'Choose a format and start training',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
+        Flexible(
+          child: Text(
+            'Choose a format and start training',
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ],
@@ -621,13 +653,17 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    meta,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Flexible(
+                    child: Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],
@@ -850,8 +886,8 @@ class _MyExercisesScreenState extends ConsumerState<MyExercisesScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: AppTheme.spacing8),
-              SizedBox(
-                height: 42,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 42),
                 child: workout.description.trim().isEmpty
                     ? Text(
                         'No description',

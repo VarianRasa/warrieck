@@ -180,7 +180,15 @@ class TimerPageShell extends StatelessWidget {
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - verticalPadding * 2,
+                    // At the largest text scales the header band can leave
+                    // less height than the padding alone; clamp so the
+                    // constraints stay valid and the scroll view takes over.
+                    minHeight: constraints.maxHeight.isFinite
+                        ? (constraints.maxHeight - verticalPadding * 2).clamp(
+                            0,
+                            double.infinity,
+                          )
+                        : 0,
                     maxWidth: maxWidth,
                   ),
                   child: Center(child: child),
@@ -423,17 +431,27 @@ class _RailLink extends StatelessWidget {
               ),
             ],
           );
-    final link = InkWell(
-      onTap: onTap,
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.symmetric(
-          horizontal: collapsed ? 0 : AppTheme.spacing16,
-          vertical: collapsed ? AppTheme.spacing12 : AppTheme.spacing8,
+    final link = Semantics(
+      button: true,
+      selected: active,
+      // The expanded link already carries its label as visible text; only
+      // the collapsed icon-only link needs an explicit semantics label.
+      label: collapsed ? label : null,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : AppTheme.spacing16,
+            vertical: collapsed ? AppTheme.spacing12 : AppTheme.spacing12,
+          ),
+          decoration: BoxDecoration(color: background),
+          alignment: collapsed
+              ? Alignment.center
+              : AlignmentDirectional.centerStart,
+          child: content,
         ),
-        decoration: BoxDecoration(color: background),
-        alignment: collapsed ? Alignment.center : Alignment.centerLeft,
-        child: content,
       ),
     );
     if (collapsed) {
@@ -581,13 +599,17 @@ class AppHeaderBand extends StatelessWidget {
             ),
           ),
           if (trailingTag != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppTheme.spacing8),
-              child: Text(
-                trailingTag!,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppTheme.spacing8),
+                child: Text(
+                  trailingTag!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -628,7 +650,10 @@ class HeaderBackButton extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
           ),
-          child: Icon(Icons.arrow_back, size: 20, color: scheme.onSurface),
+          child: Transform.scale(
+            scaleX: Directionality.of(context) == TextDirection.rtl ? -1 : 1,
+            child: Icon(Icons.arrow_back, size: 20, color: scheme.onSurface),
+          ),
         ),
       ),
     );

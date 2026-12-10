@@ -342,9 +342,13 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
       children: [
         Row(
           children: [
-            Text(
-              'Advanced Timer Options',
-              style: Theme.of(context).textTheme.labelLarge,
+            Flexible(
+              child: Text(
+                'Advanced Timer Options',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             ),
             const Spacer(),
             Switch(
@@ -817,20 +821,24 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
   Widget _typeSegment(WorkoutType type, ThemeData theme, ColorScheme scheme) {
     final isActive = _workoutType == type;
     final accent = context.workoutColors.colorFor(type.name);
-    return InkWell(
-      onTap: () => _onWorkoutTypeChanged(type),
-      child: Container(
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isActive ? scheme.primaryContainer : Colors.transparent,
-        ),
-        child: Text(
-          _workoutTypeLabel(type),
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: isActive ? scheme.onPrimaryContainer : accent,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.5,
+    return Semantics(
+      button: true,
+      selected: isActive,
+      child: InkWell(
+        onTap: () => _onWorkoutTypeChanged(type),
+        child: Container(
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isActive ? scheme.primaryContainer : Colors.transparent,
+          ),
+          child: Text(
+            _workoutTypeLabel(type),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: isActive ? scheme.onPrimaryContainer : accent,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
       ),

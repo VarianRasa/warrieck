@@ -20,6 +20,36 @@ import 'theme/app_theme.dart';
 // Navigasi global untuk deep linking
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+/// Shared fade route transition. When the user has requested reduced motion
+/// (MediaQuery.disableAnimations), the page appears instantly instead.
+Widget appFadeTransition(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  if (MediaQuery.disableAnimationsOf(context)) return child;
+  return FadeTransition(opacity: animation, child: child);
+}
+
+/// Shared slide route transition for the standalone timer setup routes.
+/// Yields to reduced motion the same way as [appFadeTransition].
+Widget appSlideTransition(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  if (MediaQuery.disableAnimationsOf(context)) return child;
+  return SlideTransition(
+    position: Tween<Offset>(
+      begin: const Offset(1.0, 0.0),
+      end: Offset.zero,
+    ).animate(animation),
+    child: child,
+  );
+}
+
 // Instance dari services
 final notificationService = NotificationService();
 final wakelockService = WakelockService();
@@ -103,10 +133,7 @@ class MyApp extends ConsumerWidget {
             pageBuilder: (context, state) => CustomTransitionPage(
               key: state.pageKey,
               child: const WorkoutHistoryScreen(),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return FadeTransition(opacity: animation, child: child);
-                  },
+              transitionsBuilder: appFadeTransition,
             ),
           ),
           GoRoute(
@@ -114,10 +141,7 @@ class MyApp extends ConsumerWidget {
             pageBuilder: (context, state) => CustomTransitionPage(
               key: state.pageKey,
               child: AddWorkoutScreen(workoutToEdit: state.extra as Workout?),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return FadeTransition(opacity: animation, child: child);
-                  },
+              transitionsBuilder: appFadeTransition,
             ),
           ),
           GoRoute(
@@ -128,16 +152,7 @@ class MyApp extends ConsumerWidget {
                 mode: TimerMode.amrap,
                 savedTimerType: 'amrap',
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(1.0, 0.0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    );
-                  },
+              transitionsBuilder: appSlideTransition,
             ),
           ),
           GoRoute(
@@ -148,16 +163,7 @@ class MyApp extends ConsumerWidget {
                 mode: TimerMode.forTime,
                 savedTimerType: 'for_time',
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(1.0, 0.0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    );
-                  },
+              transitionsBuilder: appSlideTransition,
             ),
           ),
           GoRoute(
@@ -168,16 +174,7 @@ class MyApp extends ConsumerWidget {
                 mode: TimerMode.tabata,
                 savedTimerType: 'tabata',
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(1.0, 0.0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    );
-                  },
+              transitionsBuilder: appSlideTransition,
             ),
           ),
           GoRoute(
@@ -188,16 +185,7 @@ class MyApp extends ConsumerWidget {
                 mode: TimerMode.emom,
                 savedTimerType: 'emom',
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(1.0, 0.0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    );
-                  },
+              transitionsBuilder: appSlideTransition,
             ),
           ),
           GoRoute(
@@ -207,10 +195,7 @@ class MyApp extends ConsumerWidget {
               child: WorkoutDetailScreen(
                 workoutId: state.pathParameters['id'] ?? '',
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return FadeTransition(opacity: animation, child: child);
-                  },
+              transitionsBuilder: appFadeTransition,
             ),
           ),
           GoRoute(
@@ -224,10 +209,7 @@ class MyApp extends ConsumerWidget {
                 ),
                 type: state.uri.queryParameters['type'],
               ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return FadeTransition(opacity: animation, child: child);
-                  },
+              transitionsBuilder: appFadeTransition,
             ),
           ),
           GoRoute(
@@ -235,10 +217,7 @@ class MyApp extends ConsumerWidget {
             pageBuilder: (context, state) => CustomTransitionPage(
               key: state.pageKey,
               child: const SettingsScreen(),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    return FadeTransition(opacity: animation, child: child);
-                  },
+              transitionsBuilder: appFadeTransition,
             ),
           ),
         ],

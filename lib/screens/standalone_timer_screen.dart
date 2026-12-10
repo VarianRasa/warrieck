@@ -453,11 +453,19 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Below the medium breakpoint the header has no room for the mode
+    // strip beside the title, so the strip becomes a full-width row above
+    // the body where every segment keeps a comfortable share of the width.
+    final compact =
+        MediaQuery.sizeOf(context).width < AppTheme.breakpointMedium;
+    final body = TimerPageShell(
+      child: _isTimerMode ? _buildTimerView() : _buildSetupView(),
+    );
     return NeoScaffold(
       title: 'Interval Timer Studio',
       subtitle: _subtitle,
       actions: [
-        Flexible(child: _buildModeTabs(context)),
+        if (!compact) Flexible(child: _buildModeTabs(context)),
         IconButton(
           tooltip: 'Save timer',
           icon: const Icon(Icons.bookmark_add),
@@ -469,9 +477,23 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         ),
         const SizedBox(width: AppTheme.spacing8),
       ],
-      body: TimerPageShell(
-        child: _isTimerMode ? _buildTimerView() : _buildSetupView(),
-      ),
+      body: compact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTheme.pagePaddingCompact,
+                    AppTheme.spacing12,
+                    AppTheme.pagePaddingCompact,
+                    0,
+                  ),
+                  child: _buildModeTabs(context),
+                ),
+                Expanded(child: body),
+              ],
+            )
+          : body,
     );
   }
 
@@ -485,27 +507,35 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     for (final mode in TimerMode.values) {
       final isActive = mode == widget.mode;
       segments.add(
-        InkWell(
-          onTap: isActive
-              ? null
-              : () {
-                  final path = _modeRoutes[mode];
-                  if (path != null && mounted) context.go(path);
-                },
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTheme.spacing16,
-              vertical: AppTheme.spacing8,
-            ),
-            decoration: BoxDecoration(
-              color: isActive ? scheme.primary : Colors.transparent,
-            ),
-            child: Text(
-              _modeLabels[mode]!,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: isActive ? scheme.onPrimary : scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
+        Semantics(
+          button: true,
+          selected: isActive,
+          child: InkWell(
+            onTap: isActive
+                ? null
+                : () {
+                    final path = _modeRoutes[mode];
+                    if (path != null && mounted) context.go(path);
+                  },
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.spacing16,
+                vertical: AppTheme.spacing8,
+              ),
+              decoration: BoxDecoration(
+                color: isActive ? scheme.primary : Colors.transparent,
+              ),
+              child: Text(
+                _modeLabels[mode]!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: isActive ? scheme.onPrimary : scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ),
@@ -513,9 +543,10 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       );
     }
     return Container(
-      margin: const EdgeInsets.only(
+      key: const ValueKey('timer-mode-tabs'),
+      margin: const EdgeInsetsDirectional.only(
         top: AppTheme.spacing4,
-        right: AppTheme.spacing8,
+        end: AppTheme.spacing8,
       ),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLowest,
@@ -525,9 +556,11 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         ),
         borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(mainAxisSize: MainAxisSize.min, children: segments),
+      // Segments share the available width instead of FittedBox: labels
+      // keep their size (ellipsis only at extreme scales) and every mode
+      // stays visible and tappable without scrolling the strip.
+      child: Row(
+        children: [for (final segment in segments) Expanded(child: segment)],
       ),
     );
   }
@@ -541,29 +574,35 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       children: [
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.spacing12,
-                vertical: AppTheme.spacing4,
-              ),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_icon, size: 14, color: scheme.onPrimaryContainer),
-                  const SizedBox(width: AppTheme.spacing8),
-                  Text(
-                    _setupLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.spacing12,
+                  vertical: AppTheme.spacing4,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(_icon, size: 14, color: scheme.onPrimaryContainer),
+                    const SizedBox(width: AppTheme.spacing8),
+                    Flexible(
+                      child: Text(
+                        _setupLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const Spacer(),
@@ -590,21 +629,30 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
         const SizedBox(height: AppTheme.spacing16),
         Row(
           children: [
-            Text(
-              'ROUND 01 / ${_rounds.toString().padLeft(2, '0')}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.secondary,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
+            Flexible(
+              child: Text(
+                'ROUND 01 / ${_rounds.toString().padLeft(2, '0')}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.secondary,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
             const Spacer(),
-            Text(
-              '$_setupTotal TOTAL',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
+            Flexible(
+              child: Text(
+                '$_setupTotal TOTAL',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                ),
               ),
             ),
           ],
@@ -751,10 +799,16 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
                   ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: _showSaveTimerDialog,
-                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                label: const Text('Save Routine'),
+              Flexible(
+                child: TextButton.icon(
+                  onPressed: _showSaveTimerDialog,
+                  icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                  label: const Text(
+                    'Save Routine',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ],
           ),

@@ -906,7 +906,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Align(
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       child: Text(
                         'Key features:',
                         style: theme.textTheme.titleMedium?.copyWith(
@@ -947,13 +947,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       initiallyExpanded: initiallyExpanded,
       onExpansionChanged: onExpansionChanged,
       tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(
+      childrenPadding: const EdgeInsetsDirectional.only(
         bottom: AppTheme.spacing16,
-        right: AppTheme.spacing8,
+        end: AppTheme.spacing8,
       ),
       title: Text(title),
-      trailing: const Icon(Icons.chevron_right),
-      children: [Align(alignment: Alignment.centerLeft, child: child)],
+      trailing: Transform.scale(
+        scaleX: Directionality.of(context) == TextDirection.rtl ? -1 : 1,
+        child: const Icon(Icons.chevron_right),
+      ),
+      children: [
+        Align(alignment: AlignmentDirectional.centerStart, child: child),
+      ],
     );
   }
 }
