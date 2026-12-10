@@ -16,7 +16,6 @@ import '../theme/app_theme.dart';
 import '../timer/timer_engine.dart';
 import '../timer/timer_session_controller.dart';
 import '../widgets/app_page_shell.dart';
-import '../widgets/section_header.dart';
 import '../widgets/timer_controls.dart';
 import '../widgets/timer_display.dart';
 
@@ -388,34 +387,21 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
     final state = _timerState;
     final isRunning = state.status == TimerSessionStatus.running;
     final isComplete = state.isTerminal;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _selectedWorkout?.name ?? 'Workout',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+    return NeoScaffold(
+      title: _selectedWorkout?.name ?? 'Workout',
+      subtitle: isRunning
+          ? 'Keep your rhythm and stay present.'
+          : (isComplete ? 'Session saved.' : 'Ready when you are.'),
+      showBackButton: true,
+      actions: [
+        IconButton(
+          tooltip: 'Reset timer',
+          icon: const Icon(Icons.refresh),
+          onPressed: _resetTimer,
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Reset timer',
-            icon: const Icon(Icons.refresh),
-            onPressed: _resetTimer,
-          ),
-        ],
-      ),
+        const SizedBox(width: AppTheme.spacing8),
+      ],
       body: _buildWorkoutContent(state),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: TimerControls(
-        isRunning: isRunning,
-        isComplete: isComplete,
-        onStart: _startTimer,
-        onPause: _pauseTimer,
-        onFinish: _finishTimer,
-        canFinish:
-            !isComplete &&
-            (isRunning || state.status == TimerSessionStatus.paused),
-        onReset: _resetTimer,
-      ),
     );
   }
 
@@ -437,14 +423,17 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionHeader(
-            title: _selectedWorkout?.name ?? 'Workout',
-            subtitle: isRunning(state)
-                ? 'Keep your rhythm and stay present.'
-                : (state.isTerminal ? 'Session saved.' : 'Ready when you are.'),
-            icon: isRunning(state) ? Icons.bolt : Icons.fitness_center,
+          Text(
+            state.isTerminal
+                ? 'COMPLETE'
+                : (isRunning(state) ? 'IN PROGRESS' : 'READY'),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
           ),
-          const SizedBox(height: AppTheme.spacing24),
+          const SizedBox(height: AppTheme.spacing12),
           TimerDisplay(
             time: state.status == TimerSessionStatus.ready
                 ? _formatTime(_buildPlan()?.duration.inSeconds ?? 0)
@@ -466,40 +455,96 @@ class _WorkoutTimerScreenState extends ConsumerState<WorkoutTimerScreen>
           ),
           if (phase != null) ...[
             const SizedBox(height: AppTheme.spacing16),
-            Card.outlined(
-              child: ListTile(
-                leading: Icon(
-                  phase == TimerPhase.work
-                      ? Icons.bolt
-                      : Icons.self_improvement,
-                  color: phase == TimerPhase.work
-                      ? context.workoutColors.work
-                      : context.workoutColors.rest,
-                ),
-                title: Text(
-                  phase == TimerPhase.work
-                      ? 'WORK PHASE'
-                      : phase.name.toUpperCase(),
-                ),
-                trailing: Text(
-                  _formatTime(state.remaining!.inSeconds),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+            NeoPanel(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.spacing16,
+                vertical: AppTheme.spacing12,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    phase == TimerPhase.work
+                        ? Icons.bolt
+                        : Icons.self_improvement,
+                    color: phase == TimerPhase.work
+                        ? context.workoutColors.work
+                        : context.workoutColors.rest,
                   ),
-                ),
+                  const SizedBox(width: AppTheme.spacing12),
+                  Expanded(
+                    child: Text(
+                      phase == TimerPhase.work
+                          ? 'WORK PHASE'
+                          : phase.name.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: phase == TimerPhase.work
+                            ? context.workoutColors.work
+                            : context.workoutColors.rest,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    _formatTime(state.remaining!.inSeconds),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
           if (exerciseName != null) ...[
             const SizedBox(height: AppTheme.spacing16),
-            Card.outlined(
-              child: ListTile(
-                leading: const Icon(Icons.fitness_center),
-                title: const Text('Current exercise'),
-                subtitle: Text(exerciseName),
+            NeoPanel(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.spacing16,
+                vertical: AppTheme.spacing12,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.fitness_center_outlined,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: AppTheme.spacing12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Current exercise',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          exerciseName,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
+          const SizedBox(height: AppTheme.spacing24),
+          TimerControls(
+            isRunning: isRunning(state),
+            isComplete: state.isTerminal,
+            onStart: _startTimer,
+            onPause: _pauseTimer,
+            onFinish: _finishTimer,
+            canFinish:
+                !state.isTerminal &&
+                (isRunning(state) || state.status == TimerSessionStatus.paused),
+            onReset: _resetTimer,
+          ),
         ],
       ),
     );

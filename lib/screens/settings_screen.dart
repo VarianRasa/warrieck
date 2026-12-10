@@ -20,7 +20,6 @@ import '../services/backend_service.dart';
 import '../services/backup_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/app_page_shell.dart';
-import '../widgets/section_header.dart';
 import '../main.dart' show notificationService, wakelockService;
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -350,24 +349,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _buildSyncStatusCard(ThemeData theme, ColorScheme colorScheme) {
     final sync = ref.watch(syncStatusProvider);
     final status = sync.syncing
-        ? 'Menyinkronkan...'
+        ? 'Syncing...'
         : !sync.backendAvailable
-        ? 'Lokal saja'
+        ? 'Local only'
         : sync.lastError != null
-        ? 'Perlu dicoba lagi'
+        ? 'Needs retry'
         : sync.hasQueuedOperations
-        ? 'Menunggu sinkronisasi'
-        : 'Tersinkron';
+        ? 'Waiting to sync'
+        : 'Synced';
     final detail =
         sync.lastError ??
         (sync.lastSyncedAt == null
-            ? 'Firebase opsional; data lokal tetap aktif.'
-            : 'Sinkron terakhir ${_formatSyncDate(sync.lastSyncedAt!)}.');
+            ? 'Firebase is optional; local data stays active.'
+            : 'Last synced ${_formatSyncDate(sync.lastSyncedAt!)}.');
     final queueDetails = <String>[
       if (sync.pendingOperationCount > 0)
-        '${sync.pendingOperationCount} operasi dalam antrean.',
+        '${sync.pendingOperationCount} operations in queue.',
       if (sync.conflictCount > 0)
-        '${sync.conflictCount} konflik diselesaikan dengan data terbaru.',
+        '${sync.conflictCount} conflicts resolved with the latest data.',
     ];
     final subtitle = queueDetails.isEmpty
         ? detail
@@ -379,7 +378,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           sync.syncing ? Icons.sync : Icons.cloud_outlined,
           color: colorScheme.primary,
         ),
-        title: Text('Sinkronisasi: $status'),
+        title: Text('Sync: $status'),
         subtitle: Text(subtitle),
         isThreeLine: queueDetails.isNotEmpty,
         trailing: sync.syncing
@@ -392,8 +391,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onPressed: _syncNow,
                 child: Text(
                   sync.lastError != null || sync.hasQueuedOperations
-                      ? 'Coba lagi'
-                      : 'Sinkronkan',
+                      ? 'Retry'
+                      : 'Sync Now',
                 ),
               ),
       ),
@@ -544,375 +543,417 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final colorScheme = theme.colorScheme;
     final themeMode = ref.watch(themeModeProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        backgroundColor: colorScheme.surface,
-      ),
+    return NeoScaffold(
+      title: 'Settings',
+      subtitle:
+          'Configure timer audio cues, screen wake lock, reminders, and local backup.',
+      // The version tag sits at the top-right of the Figma header band.
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppTheme.spacing8),
+          child: Text(
+            'WARRICK V1.0.0',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        const SizedBox(width: AppTheme.spacing8),
+      ],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : AppPageShell(
-              maxWidth: AppTheme.formMaxWidth,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Theme mode: system, light, or dark.
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppTheme.spacing16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Tema aplikasi',
-                            style: theme.textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: AppTheme.spacing4),
-                          Text(
-                            'Sistem mengikuti pengaturan perangkat.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: AppTheme.spacing12),
-                          SegmentedButton<ThemeMode>(
-                            segments: const [
-                              ButtonSegment(
-                                value: ThemeMode.system,
-                                icon: Icon(Icons.brightness_auto_outlined),
-                                label: Text('Sistem'),
-                              ),
-                              ButtonSegment(
-                                value: ThemeMode.light,
-                                icon: Icon(Icons.light_mode_outlined),
-                                label: Text('Terang'),
-                              ),
-                              ButtonSegment(
-                                value: ThemeMode.dark,
-                                icon: Icon(Icons.dark_mode_outlined),
-                                label: Text('Gelap'),
-                              ),
-                            ],
-                            selected: {themeMode},
-                            onSelectionChanged: (selection) =>
-                                _saveThemeMode(selection.first),
-                            showSelectedIcon: false,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.spacing16),
-
-                  const SectionHeader(
-                    title: 'Data & Backup',
-                    subtitle: 'Export data lokal sebelum mengganti perangkat.',
-                    icon: Icons.backup_outlined,
-                  ),
-                  const SizedBox(height: AppTheme.spacing12),
-                  _buildSyncStatusCard(theme, colorScheme),
-                  const SizedBox(height: AppTheme.spacing12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _exportBackup,
-                          icon: const Icon(Icons.ios_share),
-                          label: const Text('Export backup'),
-                        ),
-                      ),
-                      const SizedBox(width: AppTheme.controlGap),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _restoreBackup,
-                          icon: const Icon(Icons.restore),
-                          label: const Text('Restore'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Settings sections
-                  Column(
+              maxWidth: AppTheme.pageMaxWidth,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final left = _buildLeftColumn(theme, colorScheme, themeMode);
+                  final right = _buildRightColumn(theme, colorScheme);
+                  if (constraints.maxWidth < 900) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        left,
+                        const SizedBox(height: AppTheme.spacing24),
+                        right,
+                      ],
+                    );
+                  }
+                  return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Reminder Section
-                      const SectionHeader(
-                        title: 'Pengaturan Reminder',
-                        icon: Icons.alarm,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Reminder toggle
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Aktifkan Reminder Workout'),
-                        subtitle: const Text(
-                          'Dapatkan pengingat untuk workout secara rutin',
-                        ),
-                        value: _reminderEnabled,
-                        onChanged: _onReminderChanged,
-                      ),
-
-                      // Reminder time
-                      if (_reminderEnabled) ...[
-                        const SizedBox(height: 16),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Waktu Reminder'),
-                          subtitle: const Text(
-                            'Atur waktu untuk menerima pengingat',
-                          ),
-                          trailing: OutlinedButton(
-                            onPressed: _pickTime,
-                            child: Text(_reminderTime.format(context)),
-                          ),
-                        ),
-                      ],
-
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      const SizedBox(height: 16),
-                      // Screen Settings Section
-                      const SectionHeader(
-                        title: 'Pengaturan Layar',
-                        icon: Icons.smartphone,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Keep screen on toggle
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Layar Tetap Menyala'),
-                        subtitle: const Text(
-                          'Layar tidak akan mati secara otomatis',
-                        ),
-                        value: _keepScreenOn,
-                        onChanged: _onKeepScreenOnChanged,
-                      ),
-
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      const SizedBox(height: 16),
-                      const SectionHeader(
-                        title: 'Isyarat Timer',
-                        subtitle:
-                            'Bunyi dan getaran saat fase atau ronde berganti.',
-                        icon: Icons.timer_outlined,
-                      ),
-                      const SizedBox(height: 16),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Suara Timer'),
-                        subtitle: const Text(
-                          'Putar bunyi pergantian fase dan selesai',
-                        ),
-                        value: _soundEnabled,
-                        onChanged: _onSoundEnabledChanged,
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Getaran Timer'),
-                        subtitle: const Text(
-                          'Getar singkat saat fase atau ronde berganti',
-                        ),
-                        value: _vibrationEnabled,
-                        onChanged: _onVibrationEnabledChanged,
-                      ),
-
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      const SizedBox(height: 16),
-
-                      // Notification Test Section
-                      const SectionHeader(
-                        title: 'Test Notifikasi',
-                        icon: Icons.notifications,
-                      ),
-                      const SizedBox(height: 16),
-
-                      Text(
-                        'Gunakan tombol di bawah untuk menguji apakah notifikasi berfungsi dengan benar pada perangkat Anda.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _sendTestNotification,
-                          icon: const Icon(Icons.notifications_active),
-                          label: const Text('Kirim Notifikasi Test'),
-                        ),
-                      ),
-
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      const SizedBox(height: 16),
-
-                      // Tentang Aplikasi
-                      const SectionHeader(
-                        title: 'Tentang Aplikasi',
-                        icon: Icons.info_outline,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Penjelasan aplikasi dengan ExpansionTile
-                      Card(
-                        child: ExpansionTile(
-                          initiallyExpanded: _showAppInfo,
-                          onExpansionChanged: (expanded) {
-                            setState(() => _showAppInfo = expanded);
-                          },
-                          leading: const Icon(Icons.info_outline),
-                          title: const Text('Warrieck'),
-                          subtitle: const Text('Versi 1.0.0'),
-                          childrenPadding: const EdgeInsets.fromLTRB(
-                            AppTheme.spacing16,
-                            0,
-                            AppTheme.spacing16,
-                            AppTheme.spacing16,
-                          ),
-                          children: [
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Fitur Utama:',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppTheme.spacing8),
-                            _buildFeatureItem(
-                              'Berbagai tipe workout (AMRAP, FOR TIME, TABATA, EMOM)',
-                            ),
-                            _buildFeatureItem(
-                              'Timer khusus untuk setiap jenis workout',
-                            ),
-                            _buildFeatureItem(
-                              'Pengaturan repetisi, set, dan durasi yang fleksibel',
-                            ),
-                            _buildFeatureItem(
-                              'Riwayat workout untuk melacak kemajuan',
-                            ),
-                            _buildFeatureItem('Pengingat workout harian'),
-                            _buildFeatureItem(
-                              'Layar tetap menyala selama workout',
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Panduan Penggunaan
-                      Card(
-                        child: ExpansionTile(
-                          initiallyExpanded: _showUsageGuide,
-                          onExpansionChanged: (expanded) {
-                            setState(() => _showUsageGuide = expanded);
-                          },
-                          leading: const Icon(Icons.menu_book_outlined),
-                          title: const Text('Cara Penggunaan'),
-                          subtitle: const Text(
-                            'Panduan singkat menggunakan aplikasi',
-                          ),
-                          childrenPadding: const EdgeInsets.fromLTRB(
-                            AppTheme.spacing16,
-                            0,
-                            AppTheme.spacing16,
-                            AppTheme.spacing16,
-                          ),
-                          children: [
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Ikuti langkah-langkah berikut untuk menggunakan aplikasi:',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppTheme.spacing12),
-                            _buildInstructionItem(
-                              '1',
-                              'Buat workout baru dari halaman utama',
-                            ),
-                            _buildInstructionItem(
-                              '2',
-                              'Pilih tipe workout (AMRAP, FOR TIME, TABATA, EMOM)',
-                            ),
-                            _buildInstructionItem(
-                              '3',
-                              'Atur exercise, repetisi, dan durasi sesuai kebutuhan',
-                            ),
-                            _buildInstructionItem(
-                              '4',
-                              'Mulai workout dan ikuti timer',
-                            ),
-                            _buildInstructionItem(
-                              '5',
-                              'Simpan hasil workout untuk melacak kemajuan',
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Kontak & Bantuan
-                      Card(
-                        child: ExpansionTile(
-                          initiallyExpanded: _showContactInfo,
-                          onExpansionChanged: (expanded) {
-                            setState(() => _showContactInfo = expanded);
-                          },
-                          leading: const Icon(Icons.support_agent_outlined),
-                          title: const Text('Butuh bantuan?'),
-                          subtitle: const Text(
-                            'Hubungi kami untuk bantuan dan pertanyaan',
-                          ),
-                          childrenPadding: const EdgeInsets.fromLTRB(
-                            AppTheme.spacing16,
-                            0,
-                            AppTheme.spacing16,
-                            AppTheme.spacing16,
-                          ),
-                          children: [
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Jika Anda memiliki pertanyaan atau masalah dengan aplikasi, silakan hubungi kami:',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppTheme.spacing12),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(Icons.email_outlined),
-                              title: const Text('support@warrieck.com'),
-                            ),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(Icons.web),
-                              title: const Text('www.warrieck.com'),
-                            ),
-                          ],
-                        ),
-                      ),
+                      Expanded(flex: 3, child: left),
+                      const SizedBox(width: AppTheme.spacing24),
+                      Expanded(flex: 2, child: right),
                     ],
-                  ),
-                  const SizedBox(height: 24),
-                ],
+                  );
+                },
               ),
             ),
+    );
+  }
+
+  /// Left column of the Figma Settings frame: App Theme card on top, then
+  /// the toggle rows card (sound, vibration, wake lock, reminders).
+  Widget _buildLeftColumn(
+    ThemeData theme,
+    ColorScheme colorScheme,
+    ThemeMode themeMode,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NeoPanel(
+          padding: const EdgeInsets.all(AppTheme.spacing24),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final segmented = SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                ],
+                selected: {themeMode},
+                onSelectionChanged: (selection) =>
+                    _saveThemeMode(selection.first),
+                showSelectedIcon: false,
+              );
+              final text = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'App Theme',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.spacing4),
+                  Text(
+                    'Match your device appearance or lock high-contrast dark mode.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              );
+              if (constraints.maxWidth < 520) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    text,
+                    const SizedBox(height: AppTheme.spacing16),
+                    segmented,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: text),
+                  const SizedBox(width: AppTheme.spacing24),
+                  segmented,
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: AppTheme.spacing24),
+        NeoPanel(
+          padding: const EdgeInsets.all(AppTheme.spacing24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _toggleRow(
+                icon: Icons.volume_up_outlined,
+                iconColor: colorScheme.primary,
+                title: 'Timer Sound Cues',
+                subtitle:
+                    'Play audio countdown beeps on phase transitions and completion.',
+                value: _soundEnabled,
+                onChanged: _onSoundEnabledChanged,
+              ),
+              const Divider(height: 33),
+              _toggleRow(
+                icon: Icons.vibration_outlined,
+                iconColor: colorScheme.secondary,
+                title: 'Haptic Vibration',
+                subtitle:
+                    'Short tactile pulse when switching between work and rest intervals.',
+                value: _vibrationEnabled,
+                onChanged: _onVibrationEnabledChanged,
+              ),
+              const Divider(height: 33),
+              _toggleRow(
+                icon: Icons.smartphone_outlined,
+                iconColor: colorScheme.onSurfaceVariant,
+                title: 'Keep Screen Awake',
+                subtitle:
+                    'Prevent display sleep while an active workout timer is running.',
+                value: _keepScreenOn,
+                onChanged: _onKeepScreenOnChanged,
+              ),
+              const Divider(height: 33),
+              _toggleRow(
+                icon: Icons.notifications_outlined,
+                iconColor: colorScheme.onSurfaceVariant,
+                title: 'Workout Reminders',
+                subtitle:
+                    'Receive daily prompts to keep your training streak alive.',
+                value: _reminderEnabled,
+                onChanged: _onReminderChanged,
+              ),
+              if (_reminderEnabled) ...[
+                const SizedBox(height: AppTheme.spacing16),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reminder time'),
+                  subtitle: const Text('Choose when the daily prompt arrives'),
+                  trailing: OutlinedButton(
+                    onPressed: _pickTime,
+                    child: Text(_reminderTime.format(context)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _toggleRow({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppTheme.spacing4),
+          child: Icon(icon, size: 20, color: iconColor),
+        ),
+        const SizedBox(width: AppTheme.spacing16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppTheme.spacing4),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppTheme.spacing16),
+        Switch(value: value, onChanged: onChanged),
+      ],
+    );
+  }
+
+  /// Right column of the Figma Settings frame: Data & Backup, then
+  /// Diagnostics & Help with the test-notification action and help links.
+  Widget _buildRightColumn(ThemeData theme, ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NeoPanel(
+          padding: const EdgeInsets.all(AppTheme.spacing24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Data & Backup',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppTheme.spacing16),
+              _buildSyncStatusCard(theme, colorScheme),
+              const SizedBox(height: AppTheme.spacing16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _exportBackup,
+                      icon: const Icon(Icons.ios_share, size: 18),
+                      label: const Text('Export'),
+                    ),
+                  ),
+                  const SizedBox(width: AppTheme.controlGap),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _restoreBackup,
+                      icon: const Icon(Icons.restore, size: 18),
+                      label: const Text('Restore'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTheme.spacing24),
+        NeoPanel(
+          padding: const EdgeInsets.all(AppTheme.spacing24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Diagnostics & Help',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppTheme.spacing16),
+              SizedBox(
+                width: double.infinity,
+                child: NeoPrimaryButton(
+                  onPressed: _sendTestNotification,
+                  icon: Icons.notifications_active_outlined,
+                  label: 'Send Test Notification',
+                ),
+              ),
+              const SizedBox(height: AppTheme.spacing16),
+              Divider(color: colorScheme.outlineVariant, height: 1),
+              const SizedBox(height: AppTheme.spacing8),
+              _helpTile(
+                title: 'Quick Start Guide',
+                initiallyExpanded: _showUsageGuide,
+                onExpansionChanged: (expanded) =>
+                    setState(() => _showUsageGuide = expanded),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Follow these steps to use the app:',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.spacing12),
+                    _buildInstructionItem(
+                      '1',
+                      'Create a new workout from the home screen',
+                    ),
+                    _buildInstructionItem(
+                      '2',
+                      'Choose a workout type (AMRAP, FOR TIME, TABATA, EMOM)',
+                    ),
+                    _buildInstructionItem(
+                      '3',
+                      'Set exercises, reps, and duration to fit your needs',
+                    ),
+                    _buildInstructionItem(
+                      '4',
+                      'Start the workout and follow the timer',
+                    ),
+                    _buildInstructionItem(
+                      '5',
+                      'Save workout results to track your progress',
+                    ),
+                  ],
+                ),
+              ),
+              _helpTile(
+                title: 'Need Help & Support?',
+                initiallyExpanded: _showContactInfo,
+                onExpansionChanged: (expanded) =>
+                    setState(() => _showContactInfo = expanded),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'If you have any questions or problems with the app, please contact us:',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.spacing12),
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.email_outlined),
+                      title: Text('support@warrieck.com'),
+                    ),
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.web),
+                      title: Text('www.warrieck.com'),
+                    ),
+                  ],
+                ),
+              ),
+              _helpTile(
+                title: 'About App',
+                initiallyExpanded: _showAppInfo,
+                onExpansionChanged: (expanded) =>
+                    setState(() => _showAppInfo = expanded),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Key features:',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.spacing8),
+                    _buildFeatureItem(
+                      'Multiple workout types (AMRAP, FOR TIME, TABATA, EMOM)',
+                    ),
+                    _buildFeatureItem(
+                      'A dedicated timer for each workout type',
+                    ),
+                    _buildFeatureItem(
+                      'Flexible rep, set, and duration settings',
+                    ),
+                    _buildFeatureItem('Workout history to track your progress'),
+                    _buildFeatureItem('Daily workout reminders'),
+                    _buildFeatureItem('Keep screen on during workouts'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _helpTile({
+    required String title,
+    required bool initiallyExpanded,
+    required ValueChanged<bool> onExpansionChanged,
+    required Widget child,
+  }) {
+    return ExpansionTile(
+      initiallyExpanded: initiallyExpanded,
+      onExpansionChanged: onExpansionChanged,
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(
+        bottom: AppTheme.spacing16,
+        right: AppTheme.spacing8,
+      ),
+      title: Text(title),
+      trailing: const Icon(Icons.chevron_right),
+      children: [Align(alignment: Alignment.centerLeft, child: child)],
     );
   }
 }

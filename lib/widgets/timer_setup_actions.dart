@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../constants/constants.dart';
 
-/// Setup actions in the reference vocabulary: the start action is the full
-/// black bar (the comp's SAVE strip, widened to a button); reset stays a
-/// quiet outlined peer.
+/// Setup actions in the Neo-Brutal vocabulary: the start action is the wide
+/// cyan bar from the Figma studio ("Start Workout"); reset stays a quiet
+/// outlined peer with a 2px slate frame.
 class TimerSetupActions extends StatelessWidget {
   final VoidCallback onStart;
   final VoidCallback onReset;
@@ -35,7 +35,7 @@ class TimerSetupActions extends StatelessWidget {
             style: FilledButton.styleFrom(
               minimumSize: const Size(48, 52),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
               ),
             ),
             icon: const Icon(Icons.play_arrow),

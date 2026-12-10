@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // Durasi animasi
-  static const Duration shortAnimation = Duration(milliseconds: 200);
-  static const Duration mediumAnimation = Duration(milliseconds: 300);
-  static const Duration longAnimation = Duration(milliseconds: 500);
+  // Durasi animasi — motion is crisp: state changes land in 100ms.
+  static const Duration shortAnimation = Duration(milliseconds: 100);
+  static const Duration mediumAnimation = Duration(milliseconds: 150);
+  static const Duration longAnimation = Duration(milliseconds: 200);
 
-  // Spacing
+  // Spacing — strict 8px grid with a 4px micro-step.
   static const double spacing4 = 4.0;
   static const double spacing8 = 8.0;
   static const double spacing12 = 12.0;
@@ -17,26 +17,42 @@ class AppTheme {
   static const double spacing40 = 40.0;
   static const double spacing48 = 48.0;
 
-  // Border radius — the reference panel language is near-square: hairline
-  // frames with a small radius, pills only for circular actions.
-  static const double radiusSmall = 4.0;
-  static const double radiusMedium = 8.0;
-  static const double radiusLarge = 10.0;
-  static const double radiusXLarge = 12.0;
+  // Border radius — Neo-Brutal sharp geometry: 0px is the default for
+  // cards, inputs, and timer wells; 2px for buttons; 4px for hero frames.
+  // The 9999px token is reserved strictly for circular switch thumbs.
+  static const double radiusSmall = 0.0;
+  static const double radiusMedium = 2.0;
+  static const double radiusLarge = 4.0;
+  static const double radiusXLarge = 4.0;
 
-  // Elevation — paper sheets stay flat; only dialogs lift.
+  // Elevation — flat color blocking with bold 2px borders replaces soft
+  // shadows; only dialogs and menus lift.
   static const double elevationSmall = 0.0;
-  static const double elevationMedium = 1.0;
+  static const double elevationMedium = 0.0;
   static const double elevationLarge = 8.0;
 
-  // Panel frame (reference comp): outer sheet inset from the page ground.
-  static const double panelOuterMargin = 10.0;
-  static const double panelBorderWidth = 1.0;
+  // Structural borders. Cards/panels use a bold 2px frame; inner divisions
+  // (row separators, header underlines) use a 1px line in the same slate.
+  static const double borderWidth = 2.0;
   static const double hairlineWidth = 1.0;
+
+  // Legacy panel tokens kept for source compatibility during the redesign.
+  // The Neo-Brutal world has no inset sheet: panels sit flush on the ground.
+  static const double panelOuterMargin = 0.0;
+  static const double panelBorderWidth = borderWidth;
 
   // Layout and responsive breakpoints
   static const double breakpointMedium = 600.0;
   static const double breakpointExpanded = 1200.0;
+
+  // Navigation rail (Figma persistent left rail). Below [railCollapsedBreakpoint]
+  // the rail collapses to icon-only; below [breakpointMedium] compact screens
+  // use a bottom navigation bar instead.
+  static const double railBreakpoint = 1024.0;
+  static const double railCollapsedBreakpoint = 720.0;
+  static const double railWidth = 240.0;
+  static const double railCollapsedWidth = 76.0;
+
   static const double pageMaxWidth = 1200.0;
   static const double formMaxWidth = 800.0;
   static const double timerMaxWidth = 960.0;

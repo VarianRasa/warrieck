@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/constants.dart';
 import 'paper_panel.dart';
 
-/// The countdown readout from the reference comp: a pale mint band carrying
-/// the tick ruler and the oversized tabular numerals, with the phase label
-/// printed at the band's left edge below it.
+/// The countdown well from the Figma Interval Timer Studio: a recessed
+/// obsidian clock panel (surfaceContainerLowest) framed by a bold 2px
+/// border, carrying the tick ruler and the oversized Source Code Pro
+/// tabular numerals. The phase label sits below the well next to its icon.
 class TimerDisplay extends StatelessWidget {
   final String time;
   final String? label;
@@ -37,11 +39,7 @@ class TimerDisplay extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final accent = accentColor ?? scheme.secondary;
-    final bandColor = Color.alphaBlend(
-      accent.withValues(alpha: 0.15),
-      scheme.surfaceContainerLowest,
-    );
+    final accent = accentColor ?? scheme.primary;
 
     return Semantics(
       container: true,
@@ -57,51 +55,47 @@ class TimerDisplay extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: bandColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-              border: Border.all(color: scheme.outlineVariant),
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              border: Border.all(
+                color: scheme.outlineVariant,
+                width: AppTheme.borderWidth,
+              ),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppTheme.spacing16,
-                  AppTheme.spacing12,
-                  AppTheme.spacing16,
-                  AppTheme.spacing20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TickStrip(
-                      accentColor: accent,
-                      progress: progress,
-                      restMarkers: restMarkers,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTheme.spacing16,
+                AppTheme.spacing12,
+                AppTheme.spacing16,
+                AppTheme.spacing20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TickStrip(
+                    accentColor: accent,
+                    progress: progress,
+                    restMarkers: restMarkers,
+                  ),
+                  const SizedBox(height: AppTheme.spacing8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      time,
+                      textAlign: TextAlign.center,
+                      style:
+                          GoogleFonts.sourceCodePro(
+                            fontSize: prominent ? 96 : 64,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: prominent ? -2 : -1.5,
+                            height: 1,
+                            color: scheme.onSurface,
+                          ).copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                     ),
-                    const SizedBox(height: AppTheme.spacing8),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        time,
-                        textAlign: TextAlign.center,
-                        style:
-                            (prominent
-                                    ? theme.textTheme.displayLarge
-                                    : theme.textTheme.displayMedium)
-                                ?.copyWith(
-                                  color: scheme.onSurface,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: prominent ? 88 : 56,
-                                  letterSpacing: prominent ? -2.5 : -1.5,
-                                  height: 1,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -116,10 +110,10 @@ class TimerDisplay extends StatelessWidget {
                 if (label != null)
                   Text(
                     label!,
-                    style: theme.textTheme.labelLarge?.copyWith(
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: accent,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
                     ),
                   ),
                 const SizedBox(width: AppTheme.spacing12),

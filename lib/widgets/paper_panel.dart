@@ -2,21 +2,23 @@ import 'package:flutter/material.dart';
 
 import '../constants/constants.dart';
 
-/// Decoration of the reference sheet: a flat panel with a 1px ink frame.
+/// Decoration of a Neo-Brutal panel: a flat container framed by a bold 2px
+/// slate border at zero radius. (File name kept from the previous paper
+/// system to avoid churn across call sites; the look is fully replaced.)
 BoxDecoration paperPanelDecoration(BuildContext context) {
   final scheme = Theme.of(context).colorScheme;
   return BoxDecoration(
-    color: scheme.surface,
-    borderRadius: BorderRadius.circular(AppTheme.radiusXLarge),
+    color: scheme.surfaceContainer,
+    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
     border: Border.all(
-      color: scheme.onSurface,
-      width: AppTheme.panelBorderWidth,
+      color: scheme.outlineVariant,
+      width: AppTheme.borderWidth,
     ),
   );
 }
 
-/// A label-left / value-right row divided from its neighbours by hairlines —
-/// the setting rows of the reference comp ("Number of tabatas … 4").
+/// A label-left / value-right row divided from its neighbours by a 1px
+/// slate line — the setting rows of the Figma studio ("Rounds … 8").
 class HairlineRow extends StatelessWidget {
   final String label;
   final String value;
@@ -70,9 +72,9 @@ class HairlineRow extends StatelessWidget {
   }
 }
 
-/// The horizontal tick ruler printed above the countdown in the reference
-/// comp. [progress] (0–1, when known) marks the current tick in accent;
-/// [restMarkers] prints a small "R" under each rest start.
+/// The horizontal tick ruler printed above the countdown. [progress]
+/// (0–1, when known) marks the current tick in accent; [restMarkers]
+/// prints a small "R" under each rest start.
 class TickStrip extends StatelessWidget {
   final Color accentColor;
 

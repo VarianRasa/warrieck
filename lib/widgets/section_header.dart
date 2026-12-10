@@ -20,7 +20,12 @@ class SectionHeader extends StatelessWidget {
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: theme.textTheme.titleLarge),
+        Text(
+          title,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         if (subtitle != null) ...[
           const SizedBox(height: AppTheme.spacing4),
           Text(
@@ -42,8 +47,12 @@ class SectionHeader extends StatelessWidget {
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+            color: theme.colorScheme.surfaceContainerLowest,
+            border: Border.all(
+              color: theme.colorScheme.outlineVariant,
+              width: AppTheme.borderWidth,
+            ),
+            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
           ),
           child: Icon(icon, size: 18, color: theme.colorScheme.onSurface),
         ),

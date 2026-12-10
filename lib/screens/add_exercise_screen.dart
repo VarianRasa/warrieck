@@ -92,115 +92,120 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= AppTheme.breakpointExpanded;
-    final isTablet = screenWidth > 600 && screenWidth <= 1200;
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Add Exercise',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: isDesktop
-                ? AppTheme.spacing24
-                : (isTablet ? AppTheme.spacing20 : AppTheme.spacing16),
-            fontWeight: FontWeight.bold,
-          ),
+    return NeoScaffold(
+      title: widget.initialExercise == null ? 'Add Exercise' : 'Edit Exercise',
+      subtitle: 'Name the movement and set its reps, sets, or duration.',
+      showBackButton: true,
+      actions: [
+        NeoPrimaryButton(
+          onPressed: _saveExercise,
+          icon: Icons.add,
+          label: 'Add Exercise',
         ),
-      ),
+        const SizedBox(width: AppTheme.spacing8),
+      ],
       body: AppPageShell(
         maxWidth: AppTheme.formMaxWidth,
         child: Form(
           key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Exercise Name'),
-                style: theme.textTheme.bodyLarge,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter an exercise name';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: AppTheme.spacing16),
-              TextFormField(
-                controller: _descriptionController,
-                decoration: const InputDecoration(labelText: 'Description'),
-                style: theme.textTheme.bodyLarge,
-                maxLines: 3,
-              ),
-              const SizedBox(height: AppTheme.spacing24),
-              SwitchListTile(
-                title: const Text('Timed Exercise'),
-                value: _isTimed,
-                onChanged: (bool value) {
-                  setState(() {
-                    _isTimed = value;
-                  });
-                },
-              ),
-              const SizedBox(height: AppTheme.spacing16),
-              if (!_isTimed) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _repsController,
-                        decoration: const InputDecoration(labelText: 'Reps'),
-                        keyboardType: TextInputType.number,
-                        validator: (value) => WorkoutValidator.integerField(
-                          value,
-                          label: 'Reps',
-                          minimum: 1,
-                          maximum: 9999,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppTheme.spacing16),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _setsController,
-                        decoration: const InputDecoration(labelText: 'Sets'),
-                        keyboardType: TextInputType.number,
-                        validator: (value) => WorkoutValidator.integerField(
-                          value,
-                          label: 'Sets',
-                          minimum: 1,
-                          maximum: 999,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ] else ...[
+          child: NeoPanel(
+            padding: const EdgeInsets.all(AppTheme.spacing24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 TextFormField(
-                  controller: _durationController,
-                  decoration: const InputDecoration(
-                    labelText: 'Duration (seconds)',
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Exercise Name'),
+                  style: theme.textTheme.bodyLarge,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter an exercise name';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: AppTheme.spacing16),
+                TextFormField(
+                  controller: _descriptionController,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  style: theme.textTheme.bodyLarge,
+                  maxLines: 3,
+                ),
+                const SizedBox(height: AppTheme.spacing24),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Timed Exercise'),
+                  subtitle: const Text(
+                    'Count seconds instead of reps for this movement.',
                   ),
-                  keyboardType: TextInputType.number,
-                  validator: (value) => WorkoutValidator.integerField(
-                    value,
-                    label: 'Duration',
-                    minimum: 1,
-                    maximum: 86400,
+                  value: _isTimed,
+                  onChanged: (bool value) {
+                    setState(() {
+                      _isTimed = value;
+                    });
+                  },
+                ),
+                const SizedBox(height: AppTheme.spacing16),
+                if (!_isTimed) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _repsController,
+                          decoration: const InputDecoration(labelText: 'Reps'),
+                          keyboardType: TextInputType.number,
+                          validator: (value) => WorkoutValidator.integerField(
+                            value,
+                            label: 'Reps',
+                            minimum: 1,
+                            maximum: 9999,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppTheme.spacing16),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _setsController,
+                          decoration: const InputDecoration(labelText: 'Sets'),
+                          keyboardType: TextInputType.number,
+                          validator: (value) => WorkoutValidator.integerField(
+                            value,
+                            label: 'Sets',
+                            minimum: 1,
+                            maximum: 999,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  TextFormField(
+                    controller: _durationController,
+                    decoration: const InputDecoration(
+                      labelText: 'Duration (seconds)',
+                    ),
+                    keyboardType: TextInputType.number,
+                    validator: (value) => WorkoutValidator.integerField(
+                      value,
+                      label: 'Duration',
+                      minimum: 1,
+                      maximum: 86400,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppTheme.spacing24),
+                SizedBox(
+                  width: double.infinity,
+                  child: NeoPrimaryButton(
+                    onPressed: _saveExercise,
+                    icon: Icons.add,
+                    label: 'Add Exercise',
                   ),
                 ),
               ],
-              const SizedBox(height: AppTheme.spacing48),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _saveExercise,
-                  child: const Text('Add Exercise'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -11,6 +11,7 @@ import 'package:warrieck/screens/standalone_timer_screen.dart';
 import 'package:warrieck/screens/workout_timer_screen.dart';
 import 'package:warrieck/services/sync_backend.dart';
 import 'package:warrieck/timer/timer_engine.dart';
+import 'package:warrieck/widgets/app_page_shell.dart';
 import 'package:warrieck/widgets/timer_display.dart';
 
 void main() {
@@ -44,6 +45,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The studio layout puts Start below the setup panel, under the fold
+    // of the default test surface; scroll it into view like a user would.
+    await tester.ensureVisible(find.text('Start'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pump();
     // The readout is printed twice by design: hero numerals + REMAINING cell.
@@ -241,12 +246,18 @@ void main() {
     final startRect = tester.getRect(
       find.widgetWithText(FilledButton, 'Start'),
     );
-    // The hairline divides readout from settings, so it runs from the
-    // preview's top edge to the bottom of the settings column (whose last
-    // row is the Start bar) instead of ending at a fixed height.
-    expect(dividerRect.top, closeTo(previewRect.top, 1));
-    expect(dividerRect.bottom, closeTo(startRect.bottom, 1));
-    expect(dividerRect.height, greaterThan(320));
+    final panelRect = tester.getRect(
+      find.widgetWithText(NeoPanel, 'Interval Setup'),
+    );
+    // The hairline divides readout from settings, so it runs from the top
+    // of the readout column (the phase chip printed above the clock well
+    // in the studio layout) to the bottom of the taller of the two columns
+    // (the settings panel) instead of ending at a fixed height. Reset and
+    // Start now live inside the left display column, left of the hairline.
+    expect(dividerRect.top, lessThanOrEqualTo(previewRect.top));
+    expect(startRect.right, lessThanOrEqualTo(dividerRect.left));
+    expect(dividerRect.bottom, closeTo(panelRect.bottom, 1));
+    expect(dividerRect.height, greaterThan(previewRect.height));
   });
 }
 

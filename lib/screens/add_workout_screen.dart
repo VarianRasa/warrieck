@@ -10,6 +10,7 @@ import '../models/workout_validation.dart';
 import 'package:uuid/uuid.dart';
 import '../screens/add_exercise_screen.dart';
 import 'package:flex_color_picker/flex_color_picker.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_page_shell.dart';
 
 // Utility class untuk mapping icon names
@@ -423,13 +424,10 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= AppTheme.breakpointExpanded;
-    final isTablet = screenWidth > 600 && screenWidth <= 1200;
-    final textTheme = Theme.of(context).textTheme;
-    final padding = isDesktop
-        ? AppTheme.pagePaddingExpanded
-        : (isTablet ? AppTheme.pagePaddingMedium : AppTheme.pagePaddingCompact);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isEditing = widget.workoutToEdit != null;
+    final saveLabel = isEditing ? 'Save Changes' : 'Save Workout';
 
     // The form is populated once in initState. Refilling it here would wipe
     // edits whenever the name field happened to be cleared.
@@ -460,241 +458,71 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
           navigator.pop();
         }
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            widget.workoutToEdit == null
-                ? 'Add Workout Routine'
-                : 'Edit Workout Routine',
-            style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      child: NeoScaffold(
+        title: isEditing ? 'Edit Workout Routine' : 'Add Workout Routine',
+        subtitle:
+            'Build a custom interval template with exercise sequencing and rest timing.',
+        showBackButton: true,
+        actions: [
+          NeoPrimaryButton(
+            onPressed: _saving ? null : _saveWorkout,
+            label: _saving ? 'Saving...' : saveLabel,
           ),
-          backgroundColor: Theme.of(context).colorScheme.surface,
-          elevation: 0,
-        ),
+          const SizedBox(width: AppTheme.spacing8),
+        ],
         body: AppPageShell(
-          maxWidth: AppTheme.formMaxWidth,
+          maxWidth: AppTheme.pageMaxWidth,
           child: Form(
             key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Workout Type',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final left = _buildClassificationCard(theme, scheme);
+                final details = _buildDetailsCard(theme, scheme);
+                final timing = _buildTimingCard(theme, scheme);
+                final exercises = _buildExercisesCard(theme, scheme);
+                if (constraints.maxWidth < 900) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      left,
+                      const SizedBox(height: AppTheme.spacing24),
+                      details,
+                      const SizedBox(height: AppTheme.spacing24),
+                      timing,
+                      const SizedBox(height: AppTheme.spacing24),
+                      exercises,
+                    ],
+                  );
+                }
+                return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       flex: 3,
-                      child: DropdownButtonFormField<WorkoutType>(
-                        initialValue: _workoutType,
-                        decoration: const InputDecoration(),
-                        items: _workoutTypes.map((WorkoutType type) {
-                          return DropdownMenuItem<WorkoutType>(
-                            value: type,
-                            child: Text(
-                              _workoutTypeLabel(type),
-                              style: textTheme.bodyLarge,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: _onWorkoutTypeChanged,
-                        validator: (value) {
-                          if (value == null) {
-                            return 'Please select a workout type';
-                          }
-                          return null;
-                        },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          left,
+                          const SizedBox(height: AppTheme.spacing24),
+                          details,
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    // Icon selection button
+                    const SizedBox(width: AppTheme.spacing24),
                     Expanded(
-                      flex: 1,
-                      child: Semantics(
-                        button: true,
-                        label: 'Choose workout icon',
-                        child: OutlinedButton(
-                          onPressed: () => _showIconPicker(context),
-                          child: Icon(
-                            IconsMap.get(_selectedIconName),
-                            color: _selectedColor,
-                            size: 28,
-                          ),
-                        ),
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          timing,
+                          const SizedBox(height: AppTheme.spacing24),
+                          exercises,
+                        ],
                       ),
                     ),
                   ],
-                ),
-                SizedBox(height: padding),
-                Text(
-                  'Workout Category',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // Category selection
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: _categories.map((category) {
-                      final value = category['value'] as WorkoutCategory;
-                      return Padding(
-                        padding: const EdgeInsets.only(
-                          right: AppTheme.spacing8,
-                        ),
-                        child: ChoiceChip(
-                          avatar: Icon(category['icon'] as IconData),
-                          label: Text(category['name'] as String),
-                          selected: _selectedCategory == value,
-                          onSelected: (_) {
-                            setState(() => _selectedCategory = value);
-                          },
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-
-                SizedBox(height: padding),
-                Text(
-                  'Workout Details',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _nameController,
-                  maxLength: 80,
-                  decoration: const InputDecoration(labelText: 'Workout Name'),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter a workout name';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: _descriptionController,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                        helperText:
-                            'Supports basic formatting: **bold**, *italic*, - bullet points',
-                      ),
-                      maxLines: 5,
-                      maxLength: 2000,
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter a description';
-                        }
-                        return null;
-                      },
-                    ),
-                    if (_descriptionController.text.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Preview:',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      _buildPreviewSection(),
-                    ],
-                  ],
-                ),
-                SizedBox(height: padding),
-
-                _buildTimerSettings(),
-
-                // Rest/Transition Settings
-                Text(
-                  'Timing Between Exercises',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppTheme.spacing16),
-                _buildNumberInputField(
-                  controller: _transitionTimeController,
-                  label: 'Transition Time (seconds)',
-                  minimum: 0,
-                ),
-                const SizedBox(height: AppTheme.spacing16),
-                _buildRestBetweenExercise(),
-                SizedBox(height: padding),
-
-                Text(
-                  'Exercises',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: isDesktop ? 20 : (isTablet ? 16 : 16),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppTheme.spacing12,
-                  runSpacing: AppTheme.spacing8,
-                  children: [
-                    Text('Exercises', style: textTheme.titleMedium),
-                    FilledButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => AddExerciseScreen(
-                              onSave: (exercise) {
-                                setState(() {
-                                  _exercises.add(exercise);
-                                });
-                              },
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Exercise'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Conditional rendering for exercises
-                _buildExerciseList(),
-                const SizedBox(height: 48),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _saving ? null : _saveWorkout,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(
-                            widget.workoutToEdit == null
-                                ? 'Save Workout'
-                                : 'Save Changes',
-                          ),
-                  ),
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -858,7 +686,331 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
         : '${seconds ~/ 60}m ${remainder}s';
   }
 
+  /// Left-top card of the Figma frame: workout type as segmented squares
+  /// (active = deep cyan) and category chips, plus the icon/color picker.
+  Widget _buildClassificationCard(ThemeData theme, ColorScheme scheme) {
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Workout Type',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 520;
+              final segments = <Widget>[
+                for (final type in _workoutTypes)
+                  _typeSegment(type, theme, scheme),
+              ];
+              final row = Container(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: scheme.outlineVariant,
+                    width: AppTheme.borderWidth,
+                  ),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                ),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < segments.length; i++) ...[
+                      Expanded(child: segments[i]),
+                      if (i < segments.length - 1)
+                        Container(
+                          width: AppTheme.borderWidth,
+                          height: 40,
+                          color: scheme.outlineVariant,
+                        ),
+                    ],
+                  ],
+                ),
+              );
+              final iconButton = Semantics(
+                button: true,
+                label: 'Choose workout icon',
+                child: OutlinedButton.icon(
+                  onPressed: () => _showIconPicker(context),
+                  icon: Icon(
+                    IconsMap.get(_selectedIconName),
+                    color: _selectedColor,
+                    size: 20,
+                  ),
+                  label: const Text('Icon & Color'),
+                ),
+              );
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    row,
+                    const SizedBox(height: AppTheme.spacing12),
+                    iconButton,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: row),
+                  const SizedBox(width: AppTheme.spacing12),
+                  iconButton,
+                ],
+              );
+            },
+          ),
+          // Hidden dropdown keeps the original validator semantics: the
+          // segmented control writes _workoutType directly, so validation
+          // only ever flags a genuinely unselected type.
+          Opacity(
+            opacity: 0,
+            child: SizedBox(
+              height: 0,
+              child: DropdownButtonFormField<WorkoutType>(
+                initialValue: _workoutType,
+                decoration: const InputDecoration(),
+                items: _workoutTypes.map((WorkoutType type) {
+                  return DropdownMenuItem<WorkoutType>(
+                    value: type,
+                    child: Text(_workoutTypeLabel(type)),
+                  );
+                }).toList(),
+                onChanged: _onWorkoutTypeChanged,
+                validator: (value) {
+                  if (value == null) return 'Please select a workout type';
+                  return null;
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing24),
+          Text(
+            'Workout Category',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing12),
+          Wrap(
+            spacing: AppTheme.spacing8,
+            runSpacing: AppTheme.spacing8,
+            children: _categories.map((category) {
+              final value = category['value'] as WorkoutCategory;
+              return ChoiceChip(
+                avatar: Icon(category['icon'] as IconData, size: 16),
+                label: Text(category['name'] as String),
+                selected: _selectedCategory == value,
+                onSelected: (_) {
+                  setState(() => _selectedCategory = value);
+                },
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _typeSegment(WorkoutType type, ThemeData theme, ColorScheme scheme) {
+    final isActive = _workoutType == type;
+    final accent = context.workoutColors.colorFor(type.name);
+    return InkWell(
+      onTap: () => _onWorkoutTypeChanged(type),
+      child: Container(
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isActive ? scheme.primaryContainer : Colors.transparent,
+        ),
+        child: Text(
+          _workoutTypeLabel(type),
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: isActive ? scheme.onPrimaryContainer : accent,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Left-bottom card: name and description with character counters and
+  /// markdown hint, plus the live preview when text exists.
+  Widget _buildDetailsCard(ThemeData theme, ColorScheme scheme) {
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Workout Details',
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          TextFormField(
+            controller: _nameController,
+            maxLength: 80,
+            decoration: const InputDecoration(labelText: 'Workout Name'),
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Please enter a workout name';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: AppTheme.spacing12),
+          TextFormField(
+            controller: _descriptionController,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              helperText:
+                  'Supports basic formatting: **bold**, *italic*, - bullet points',
+            ),
+            maxLines: 5,
+            maxLength: 2000,
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Please enter a description';
+              }
+              return null;
+            },
+          ),
+          if (_descriptionController.text.isNotEmpty) ...[
+            const SizedBox(height: AppTheme.spacing16),
+            Text(
+              'Preview:',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: AppTheme.spacing4),
+            _buildPreviewSection(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Right-top card: transition/rest timing plus the advanced timer
+  /// options switch and its fields (labels preserved for validation).
+  Widget _buildTimingCard(ThemeData theme, ColorScheme scheme) {
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Timing & Pacing',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                'ADVANCED',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.secondary,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildTransitionField()),
+              const SizedBox(width: AppTheme.spacing12),
+              Expanded(child: _buildRestBetweenExercise()),
+            ],
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          Divider(color: scheme.outlineVariant, height: 1),
+          const SizedBox(height: AppTheme.spacing12),
+          _buildTimerSettings(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransitionField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Transition (sec)',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppTheme.spacing8),
+        TextFormField(
+          controller: _transitionTimeController,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'e.g. 5'),
+          validator: (value) => WorkoutValidator.integerField(
+            value,
+            label: 'Transition Time (seconds)',
+            minimum: 0,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Right-bottom card: exercises header with Add Exercise, then the list.
+  Widget _buildExercisesCard(ThemeData theme, ColorScheme scheme) {
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Exercises',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => AddExerciseScreen(
+                        onSave: (exercise) {
+                          setState(() => _exercises.add(exercise));
+                        },
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add Exercise'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          _buildExerciseList(),
+        ],
+      ),
+    );
+  }
+
   Widget _buildExerciseList() {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       children: [
         ListView.builder(
@@ -867,82 +1019,95 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
           itemCount: _exercises.length,
           itemBuilder: (context, index) {
             final exercise = _exercises[index];
-            return Card.outlined(
-              margin: const EdgeInsets.symmetric(vertical: AppTheme.spacing8),
-              child: ListTile(
-                title: Text(
-                  exercise.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
+            final meta = exercise.isTimed
+                ? (exercise.sets > 1
+                      ? '${exercise.sets} SETS • ${_formatSeconds(exercise.duration).toUpperCase()}'
+                      : _formatSeconds(exercise.duration).toUpperCase())
+                : '${exercise.sets} SETS • ${exercise.reps} REPS';
+            return Container(
+              margin: const EdgeInsets.only(bottom: AppTheme.spacing12),
+              padding: const EdgeInsets.all(AppTheme.spacing16),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLowest,
+                border: Border.all(
+                  color: scheme.outlineVariant,
+                  width: AppTheme.borderWidth,
                 ),
-                subtitle: Text(
-                  exercise.isTimed
-                      ? exercise.sets > 1
-                            ? '${exercise.sets} sets • ${_formatSeconds(exercise.duration)}'
-                            : _formatSeconds(exercise.duration)
-                      : '${exercise.sets} sets • ${exercise.reps} reps',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          exercise.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: AppTheme.spacing4),
+                        Text(
+                          meta,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.5,
+                              ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Pindah ke atas',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      icon: const Icon(Icons.arrow_upward, size: 18),
-                      onPressed: index == 0
-                          ? null
-                          : () => _moveExercise(index, -1),
+                  IconButton(
+                    tooltip: 'Pindah ke atas',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_upward, size: 18),
+                    onPressed: index == 0
+                        ? null
+                        : () => _moveExercise(index, -1),
+                  ),
+                  IconButton(
+                    tooltip: 'Pindah ke bawah',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_downward, size: 18),
+                    onPressed: index == _exercises.length - 1
+                        ? null
+                        : () => _moveExercise(index, 1),
+                  ),
+                  IconButton(
+                    tooltip: 'Edit exercise',
+                    icon: Icon(
+                      Icons.edit,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
                     ),
-                    IconButton(
-                      tooltip: 'Pindah ke bawah',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      icon: const Icon(Icons.arrow_downward, size: 18),
-                      onPressed: index == _exercises.length - 1
-                          ? null
-                          : () => _moveExercise(index, 1),
+                    onPressed: () => _editExercise(index),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete exercise',
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: scheme.error,
                     ),
-                    IconButton(
-                      tooltip: 'Edit exercise',
-                      icon: Icon(
-                        Icons.edit,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      onPressed: () => _editExercise(index),
-                    ),
-                    IconButton(
-                      tooltip: 'Delete exercise',
-                      icon: Icon(
-                        Icons.delete,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      onPressed: () => _removeExercise(index),
-                    ),
-                  ],
-                ),
+                    onPressed: () => _removeExercise(index),
+                  ),
+                ],
               ),
             );
           },
         ),
         if (_exercises.isEmpty)
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppTheme.spacing8),
             child: Text(
               'No exercises added yet',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
       ],
@@ -952,45 +1117,42 @@ class _AddWorkoutScreenState extends ConsumerState<AddWorkoutScreen> {
   Widget _buildPreviewSection() {
     return SizedBox(
       width: double.infinity,
-      child: Card(
-        margin: const EdgeInsets.symmetric(vertical: AppTheme.spacing16),
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacing16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+      child: NeoPanel(
+        padding: const EdgeInsets.all(AppTheme.spacing16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Preview',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            if (_nameController.text.isNotEmpty) ...[
               Text(
-                'Preview',
+                _nameController.text,
                 style: Theme.of(
                   context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 8),
-              if (_nameController.text.isNotEmpty) ...[
-                Text(
-                  _nameController.text,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+            ] else ...[
+              Text(
+                'Workout Name',
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontStyle: FontStyle.italic,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-              ] else ...[
-                Text(
-                  'Workout Name',
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontStyle: FontStyle.italic,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              MarkdownBody(
-                data: _descriptionController.text.isNotEmpty
-                    ? _descriptionController.text
-                    : 'Workout description will appear here',
-                styleSheet: appMarkdownStyleSheet(context),
               ),
             ],
-          ),
+            const SizedBox(height: 8),
+            MarkdownBody(
+              data: _descriptionController.text.isNotEmpty
+                  ? _descriptionController.text
+                  : 'Workout description will appear here',
+              styleSheet: appMarkdownStyleSheet(context),
+            ),
+          ],
         ),
       ),
     );

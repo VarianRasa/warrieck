@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../widgets/app_markdown.dart';
+import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers/workout_provider.dart';
 import '../providers/workout_retention_provider.dart';
-import '../widgets/animated_card.dart';
 import '../constants/constants.dart';
+import '../theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
 import '../screens/add_workout_screen.dart';
 import '../widgets/app_page_shell.dart';
 import '../widgets/confirm_dialog.dart';
-import '../widgets/section_header.dart';
 
 class WorkoutDetailScreen extends ConsumerStatefulWidget {
   final String workoutId;
@@ -132,9 +132,16 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
     final workoutsAsyncValue = ref.watch(workoutProvider);
 
     return workoutsAsyncValue.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (err, stack) => Scaffold(
+      loading: () => NeoScaffold(
+        title: 'Workout Details',
+        showBackButton: true,
+        useHeaderBand: false,
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+      error: (err, stack) => NeoScaffold(
+        title: 'Workout Details',
+        showBackButton: true,
+        useHeaderBand: false,
         appBar: AppBar(title: const Text('Workout Details')),
         body: Center(
           child: Padding(
@@ -162,7 +169,10 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
           (w) => w.id == widget.workoutId,
         );
         if (matchingWorkouts.isEmpty) {
-          return Scaffold(
+          return NeoScaffold(
+            title: 'Workout Details',
+            showBackButton: true,
+            useHeaderBand: false,
             appBar: AppBar(title: const Text('Workout Details')),
             body: Center(
               child: Padding(
@@ -177,94 +187,79 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
         }
         final workout = matchingWorkouts.first;
         final retention = ref.watch(workoutRetentionProvider);
+        final isFavorite = retention.favoriteIds.contains(workout.id);
+        final scheme = Theme.of(context).colorScheme;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(
-              workout.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        return NeoScaffold(
+          title: workout.name,
+          subtitle: 'Review the plan, then start your session.',
+          showBackButton: true,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.edit),
+              tooltip: 'Edit Workout',
+              onPressed: () => _editWorkout(context, workout, ref),
             ),
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            elevation: 0,
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.edit),
-                tooltip: 'Edit Workout',
-                onPressed: () => _editWorkout(context, workout, ref),
+            IconButton(
+              icon: Icon(
+                isFavorite ? Icons.favorite : Icons.favorite_border,
+                color: isFavorite ? scheme.error : null,
               ),
-              IconButton(
-                icon: Icon(
-                  retention.favoriteIds.contains(workout.id)
-                      ? Icons.favorite
-                      : Icons.favorite_border,
+              tooltip: isFavorite ? 'Remove favorite' : 'Add favorite',
+              onPressed: () => ref
+                  .read(workoutRetentionProvider.notifier)
+                  .toggleFavorite(workout.id),
+            ),
+            IconButton(
+              icon: const Icon(Icons.play_arrow),
+              tooltip: 'Start Workout',
+              onPressed: () => _startWorkout(context, ref, workout),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Aksi lainnya',
+              onSelected: (action) {
+                switch (action) {
+                  case 'duplicate':
+                    _duplicateWorkout(context, ref, workout);
+                  case 'delete':
+                    _deleteWorkout(context, ref, workout);
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'duplicate',
+                  child: ListTile(
+                    leading: Icon(Icons.copy),
+                    title: Text('Duplikat workout'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
-                tooltip: retention.favoriteIds.contains(workout.id)
-                    ? 'Remove favorite'
-                    : 'Add favorite',
-                onPressed: () => ref
-                    .read(workoutRetentionProvider.notifier)
-                    .toggleFavorite(workout.id),
-              ),
-              IconButton(
-                icon: const Icon(Icons.play_arrow),
-                tooltip: 'Start Workout',
-                onPressed: () => _startWorkout(context, ref, workout),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Aksi lainnya',
-                onSelected: (action) {
-                  switch (action) {
-                    case 'duplicate':
-                      _duplicateWorkout(context, ref, workout);
-                    case 'delete':
-                      _deleteWorkout(context, ref, workout);
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(
-                    value: 'duplicate',
-                    child: ListTile(
-                      leading: Icon(Icons.copy),
-                      title: Text('Duplikat workout'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: Icon(Icons.delete),
+                    title: Text('Hapus workout'),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: ListTile(
-                      leading: Icon(Icons.delete),
-                      title: Text('Hapus workout'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
           body: AppPageShell(
             maxWidth: AppTheme.pageMaxWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SectionHeader(
-                  title: workout.name,
-                  subtitle: 'Review the plan, then start your session.',
-                  icon: Icons.fitness_center,
-                ),
-                const SizedBox(height: AppTheme.spacing24),
                 _buildWorkoutInfo(workout, context),
                 const SizedBox(height: AppTheme.spacing24),
                 _buildExercisesList(workout, context),
                 const SizedBox(height: AppTheme.spacing32),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
+                  child: NeoPrimaryButton(
                     onPressed: () => _startWorkout(context, ref, workout),
-                    child: const Text('Start Workout'),
+                    icon: Icons.play_arrow,
+                    label: 'Start Workout',
                   ),
                 ),
               ],
@@ -276,7 +271,9 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
   }
 
   Widget _buildWorkoutInfo(Workout workout, BuildContext context) {
-    return AnimatedCard(
+    final scheme = Theme.of(context).colorScheme;
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -284,10 +281,15 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
             'Workout Details',
             style: Theme.of(
               context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: AppTheme.spacing16),
-          _buildInfoRow('Type', _typeLabel(workout.type), context),
+          _buildInfoRow(
+            'Type',
+            _typeLabel(workout.type),
+            context,
+            valueColor: context.workoutColors.colorFor(workout.type.name),
+          ),
           _buildInfoRow('Category', _categoryLabel(workout.category), context),
           if (workout.type == WorkoutType.amrap)
             _buildInfoRow(
@@ -336,14 +338,20 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
               context,
             ),
           const SizedBox(height: AppTheme.spacing8),
-          Card.outlined(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacing12),
-              child: MarkdownBody(
-                data: workout.description,
-                styleSheet: appMarkdownStyleSheet(context),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppTheme.spacing16),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              border: Border.all(
+                color: scheme.outlineVariant,
+                width: AppTheme.borderWidth,
               ),
+              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            ),
+            child: MarkdownBody(
+              data: workout.description,
+              styleSheet: appMarkdownStyleSheet(context),
             ),
           ),
         ],
@@ -351,7 +359,13 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value, BuildContext context) {
+  Widget _buildInfoRow(
+    String label,
+    String value,
+    BuildContext context, {
+    Color? valueColor,
+  }) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppTheme.spacing8),
       child: Row(
@@ -359,17 +373,19 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
         children: [
           Text(
             label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           Flexible(
             child: Text(
               value,
               textAlign: TextAlign.end,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: valueColor ?? theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -379,72 +395,126 @@ class _WorkoutDetailScreenState extends ConsumerState<WorkoutDetailScreen> {
   }
 
   Widget _buildExercisesList(Workout workout, BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Exercises',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: AppTheme.spacing16),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: workout.exercises.length,
-          itemBuilder: (context, index) {
-            final exercise = workout.exercises[index];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.spacing12),
-              child: AnimatedCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Exercises',
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          if (workout.exercises.isEmpty)
+            Text(
+              'No exercises yet.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            )
+          else
+            for (var i = 0; i < workout.exercises.length; i++)
+              _buildExerciseRow(workout.exercises[i], context, i),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExerciseRow(Exercise exercise, BuildContext context, int index) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final count = (index + 1).toString().padLeft(2, '0');
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: index == 0 ? AppTheme.spacing16 : 0,
+        top: index == 0 ? 0 : AppTheme.spacing16,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              border: Border.all(
+                color: scheme.outlineVariant,
+                width: AppTheme.borderWidth,
+              ),
+              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            ),
+            child: Text(
+              '${index + 1}'.padLeft(2, '0'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(width: AppTheme.spacing16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  exercise.name,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (exercise.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: AppTheme.spacing4),
+                  Text(
+                    exercise.description,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppTheme.spacing8),
+                Wrap(
+                  spacing: AppTheme.spacing8,
+                  runSpacing: AppTheme.spacing8,
                   children: [
-                    Text(
-                      exercise.name,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    if (exercise.isTimed)
+                      _buildExerciseDetail(
+                        'Duration',
+                        _formatDuration(exercise.duration),
+                        context,
+                      )
+                    else
+                      _buildExerciseDetail(
+                        'Reps',
+                        exercise.reps.toString(),
+                        context,
                       ),
-                    ),
-                    const SizedBox(height: AppTheme.spacing8),
-                    Text(
-                      exercise.description,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.spacing8),
-                    Wrap(
-                      spacing: AppTheme.spacing8,
-                      runSpacing: AppTheme.spacing8,
-                      children: [
-                        if (exercise.isTimed)
-                          _buildExerciseDetail(
-                            'Duration',
-                            _formatDuration(exercise.duration),
-                            context,
-                          )
-                        else
-                          _buildExerciseDetail(
-                            'Reps',
-                            exercise.reps.toString(),
-                            context,
-                          ),
-                        _buildExerciseDetail(
-                          'Sets',
-                          exercise.sets.toString(),
-                          context,
-                        ),
-                      ],
+                    _buildExerciseDetail(
+                      'Sets',
+                      exercise.sets.toString(),
+                      context,
                     ),
                   ],
                 ),
-              ),
-            );
-          },
-        ),
-      ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppTheme.spacing12),
+          Text(
+            count,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

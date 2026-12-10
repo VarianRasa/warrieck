@@ -16,7 +16,7 @@ Warrieck is a local-first Flutter workout timer: build interval sessions and cus
 
 ## Positioning
 
-A quiet, precise timer instrument: interval formats and custom routines with local-first storage, instead of a gamified fitness feed.
+A raw, kinetic timer instrument: interval formats and custom routines with local-first storage, instead of a gamified fitness feed.
 
 ## Operating Context
 
@@ -32,11 +32,11 @@ Flutter app shipping to web and native targets. Riverpod state, GoRouter routes 
 ## Brand Commitments
 
 - Name and logo: Warrieck (`assets/images/warrieckTimerLogo.png`).
-- 2026-12-10 redesign brief (owner-supplied reference photo, "timetra" UI): migrate timer, settings, history, and My Workout Routines pages wholesale to that design — thin-frame paper panel, hairline grid, oversized tabular timer numerals, one soft mint accent, black primary actions. This supersedes the previous Material blue/rainbow look.
+- 2026-12-10 redesign (owner decision): the whole app migrated to the owner's Figma frames (`Untitled`, file `9c1tQDAAmoPqJiXg5fqLcv`) and `docs/warrieck_design_system.md` — Neo-Brutal dark-first world: midnight obsidian `#10131C`, bold 2px slate borders `#4E566E`, 0px radius, electric cyan `#00C8FF` + cobalt violet `#A594FF`, Mona Sans / Commissioner / Source Code Pro via `google_fonts`, 240px left rail on desktop (76px icon rail on tablets, bottom nav on phones). This supersedes the earlier paper-and-ink/mint world, which is retired; light mode is now a same-palette counterpart, not paper.
 
 ## Evidence on Hand
 
-- Reference photo supplied by owner (2026-12-10) — the approved comp for this redesign.
+- Owner's Figma file (2026-12-10): Dashboard, Interval Timer Studio, Add Workout Routine, Settings, Workout History frames; `docs/warrieck_design_system.md` is the token source.
 - Repo: `README.md`, `AGENTS.md`, `FIREBASE_SETUP.md`, `WEB_DEPLOYMENT.md`.
 
 ## Product Principles

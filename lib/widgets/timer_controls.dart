@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../constants/constants.dart';
 
-/// Shared actions for a running timer, in the reference vocabulary: one
-/// dominant ink action (the black pill/circle), quieter outlined peers.
+/// Shared actions for a running timer in the Neo-Brutal vocabulary: one
+/// dominant cyan action with the countdown glyph, quieter outlined peers
+/// framed by 2px slate borders.
 class TimerControls extends StatelessWidget {
   final bool isRunning;
   final bool isComplete;
@@ -27,9 +28,11 @@ class TimerControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primaryStyle = FilledButton.styleFrom(
-      minimumSize: const Size(64, 64),
+      minimumSize: const Size(120, 56),
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacing24),
-      shape: const CircleBorder(),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      ),
     );
     return Wrap(
       alignment: WrapAlignment.center,
@@ -41,14 +44,14 @@ class TimerControls extends StatelessWidget {
           FilledButton.icon(
             onPressed: onPause,
             style: primaryStyle,
-            icon: const Icon(Icons.pause, size: 28),
+            icon: const Icon(Icons.pause, size: 24),
             label: const Text('Pause'),
           )
         else if (!isComplete)
           FilledButton.icon(
             onPressed: onStart,
             style: primaryStyle,
-            icon: const Icon(Icons.play_arrow, size: 28),
+            icon: const Icon(Icons.play_arrow, size: 24),
             label: const Text('Start'),
           ),
         if (canFinish && !isComplete)

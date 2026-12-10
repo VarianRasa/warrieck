@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/constants.dart';
@@ -15,7 +16,6 @@ import '../timer/timer_session_controller.dart';
 import '../widgets/app_page_shell.dart';
 import '../widgets/save_timer_dialog.dart';
 import '../widgets/saved_timers_dropdown.dart';
-import '../widgets/section_header.dart';
 import '../widgets/time_picker_widget.dart';
 import '../widgets/timer_completion_dialog.dart';
 import '../widgets/timer_controls.dart';
@@ -437,108 +437,344 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     return '$minutes:$remaining';
   }
 
+  static const _modeRoutes = <TimerMode, String>{
+    TimerMode.tabata: '/tabata-setup',
+    TimerMode.amrap: '/amrap-setup',
+    TimerMode.forTime: '/for-time-setup',
+    TimerMode.emom: '/emom-setup',
+  };
+
+  static const _modeLabels = <TimerMode, String>{
+    TimerMode.tabata: 'TABATA',
+    TimerMode.amrap: 'AMRAP',
+    TimerMode.forTime: 'FOR TIME',
+    TimerMode.emom: 'EMOM',
+  };
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_title),
-        actions: [
-          IconButton(
-            tooltip: 'Save timer',
-            icon: const Icon(Icons.bookmark_add),
-            onPressed: _showSaveTimerDialog,
-          ),
-          SavedTimersDropdown(
-            type: widget.savedTimerType,
-            onTimerSelected: (timer) => _loadSavedTimer(timer.settings),
-          ),
-        ],
-      ),
+    return NeoScaffold(
+      title: 'Interval Timer Studio',
+      subtitle: _subtitle,
+      actions: [
+        Flexible(child: _buildModeTabs(context)),
+        IconButton(
+          tooltip: 'Save timer',
+          icon: const Icon(Icons.bookmark_add),
+          onPressed: _showSaveTimerDialog,
+        ),
+        SavedTimersDropdown(
+          type: widget.savedTimerType,
+          onTimerSelected: (timer) => _loadSavedTimer(timer.settings),
+        ),
+        const SizedBox(width: AppTheme.spacing8),
+      ],
       body: TimerPageShell(
         child: _isTimerMode ? _buildTimerView() : _buildSetupView(),
       ),
     );
   }
 
+  /// Mode switcher from the Figma studio header: TABATA / AMRAP / FOR TIME /
+  /// EMOM segments, active segment filled cyan. Navigates between the
+  /// per-mode setup routes so each mode keeps its own screen instance.
+  Widget _buildModeTabs(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final segments = <Widget>[];
+    for (final mode in TimerMode.values) {
+      final isActive = mode == widget.mode;
+      segments.add(
+        InkWell(
+          onTap: isActive
+              ? null
+              : () {
+                  final path = _modeRoutes[mode];
+                  if (path != null && mounted) context.go(path);
+                },
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.spacing16,
+              vertical: AppTheme.spacing8,
+            ),
+            decoration: BoxDecoration(
+              color: isActive ? scheme.primary : Colors.transparent,
+            ),
+            child: Text(
+              _modeLabels[mode]!,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: isActive ? scheme.onPrimary : scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(
+        top: AppTheme.spacing4,
+        right: AppTheme.spacing8,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border.all(
+          color: scheme.outlineVariant,
+          width: AppTheme.borderWidth,
+        ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, children: segments),
+      ),
+    );
+  }
+
   Widget _buildSetupView() {
     final accent = _accent(context);
-    final preview = TimerDisplay(
-      time: _setupDisplay,
-      label: _setupLabel,
-      supportingText: _setupSupportingText,
-      accentColor: accent,
-      icon: _icon,
-      prominent: false,
-    );
-    final settings = Column(
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final preview = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
       children: [
-        _buildSettingsCard(),
-        const SizedBox(height: AppTheme.spacing24),
-        TimerSetupActions(onReset: _resetConfiguration, onStart: _startSession),
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.spacing12,
+                vertical: AppTheme.spacing4,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_icon, size: 14, color: scheme.onPrimaryContainer),
+                  const SizedBox(width: AppTheme.spacing8),
+                  Text(
+                    _setupLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Sound cues',
+              icon: const Icon(Icons.volume_up_outlined),
+              onPressed: _showSaveTimerDialog,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppTheme.spacing16),
+        TimerDisplay(
+          time: _setupDisplay,
+          accentColor: accent,
+          icon: _icon,
+          prominent: false,
+          progress: widget.mode == TimerMode.tabata
+              ? _tabataWorkFraction
+              : null,
+          restMarkers: widget.mode == TimerMode.tabata
+              ? [_tabataWorkFraction]
+              : const [],
+        ),
+        const SizedBox(height: AppTheme.spacing16),
+        Row(
+          children: [
+            Text(
+              'ROUND 01 / ${_rounds.toString().padLeft(2, '0')}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.secondary,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '$_setupTotal TOTAL',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
       ],
     );
     return AppPageShell(
-      scrollable: false,
       framed: false,
       maxWidth: AppTheme.timerMaxWidth,
       padding: EdgeInsets.zero,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 760) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                preview,
+                const SizedBox(height: AppTheme.spacing24),
+                _buildSetupColumn(),
+              ],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      preview,
+                      const SizedBox(height: AppTheme.spacing16),
+                      _buildSetupActions(),
+                    ],
+                  ),
+                ),
+                Container(
+                  key: const Key('timer-setup-divider'),
+                  width: AppTheme.hairlineWidth,
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.spacing24,
+                  ),
+                  color: scheme.outlineVariant,
+                ),
+                Expanded(
+                  flex: 4,
+                  child: _buildSetupColumn(includeActions: false),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  double get _tabataWorkFraction {
+    final work = _workMinutes * 60 + _workSeconds;
+    final rest = _restMinutes * 60 + _restSeconds;
+    if (work + rest <= 0) return 0;
+    return work / (work + rest);
+  }
+
+  String get _setupTotal {
+    final total = switch (widget.mode) {
+      TimerMode.tabata =>
+        _rounds *
+            (_workMinutes * 60 +
+                _workSeconds +
+                _restMinutes * 60 +
+                _restSeconds),
+      TimerMode.emom => _rounds * (_minutes * 60 + _seconds),
+      TimerMode.amrap || TimerMode.forTime => _minutes * 60 + _seconds,
+    };
+    return _formatTime(total);
+  }
+
+  /// The "Interval Setup" panel of the Figma studio: settings groups inside
+  /// the right-hand framed panel, with a save-preset footer.
+
+  /// The Reset/Start bar of the studio. In the wide layout it sits in the
+  /// left display column under the ROUND/TOTAL line (Figma); in the stacked
+  /// layout it follows the setup panel.
+  Widget _buildSetupActions() {
+    return TimerSetupActions(
+      onReset: _resetConfiguration,
+      onStart: _startSession,
+      startLabel: 'Start',
+    );
+  }
+
+  Widget _buildSetupColumn({bool includeActions = true}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildSetupPanel(),
+        if (includeActions) ...[
+          const SizedBox(height: AppTheme.spacing16),
+          _buildSetupActions(),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSetupPanel() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return NeoPanel(
+      padding: const EdgeInsets.all(AppTheme.spacing24),
+      color: scheme.surfaceContainer,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          SectionHeader(
-            title: 'Build your $_title',
-            subtitle: _subtitle,
-            icon: _icon,
-          ),
-          const SizedBox(height: AppTheme.spacing24),
-          // Reference comp on wide screens: readout left, setting rows
-          // right, divided by one vertical hairline. Stacked on phones.
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 760) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    preview,
-                    const SizedBox(height: AppTheme.spacing16),
-                    settings,
-                  ],
-                );
-              }
-              return IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(flex: 5, child: preview),
-                    Container(
-                      key: const Key('timer-setup-divider'),
-                      width: AppTheme.hairlineWidth,
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: AppTheme.spacing24,
-                      ),
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    Expanded(flex: 4, child: settings),
-                  ],
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Interval Setup',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              );
-            },
+              ),
+              NeoTag(_title),
+            ],
+          ),
+          const SizedBox(height: AppTheme.spacing16),
+          Divider(color: scheme.outlineVariant, height: 1),
+          const SizedBox(height: AppTheme.spacing16),
+          _buildSettingsCard(),
+          const SizedBox(height: AppTheme.spacing16),
+          Divider(color: scheme.outlineVariant, height: 1),
+          const SizedBox(height: AppTheme.spacing16),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Save preset for quick access',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _showSaveTimerDialog,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                label: const Text('Save Routine'),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  /// Flat hairline panel for one setting group (replaces raised cards).
+  /// One framed setting group inside the setup panel: recessed obsidian
+  /// fill with a bold 2px slate border.
   Widget _settingPanel(Widget child) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+        border: Border.all(
+          color: scheme.outlineVariant,
+          width: AppTheme.borderWidth,
+        ),
       ),
       child: Material(type: MaterialType.transparency, child: child),
     );
@@ -731,16 +967,15 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionHeader(
-            title: '$_title in progress',
-            subtitle: isRunning
-                ? 'Stay steady and keep your rhythm.'
-                : (isComplete
-                      ? 'Session complete.'
-                      : 'Paused — resume when ready.'),
-            icon: isRunning ? Icons.play_arrow : Icons.pause_circle_outline,
+          Text(
+            _phaseLabel(state, isRunning, isComplete),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: _phaseAccent(context, state, isRunning),
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
           ),
-          const SizedBox(height: AppTheme.spacing24),
+          const SizedBox(height: AppTheme.spacing12),
           TimerDisplay(
             time: display,
             label: _phaseLabel(state, isRunning, isComplete),
@@ -847,13 +1082,6 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
     TimerMode.forTime => _noTimeCap ? 'NO TIME CAP' : 'READY TO TRAIN',
     TimerMode.tabata => 'WORK INTERVAL',
     TimerMode.emom => 'TIME PER ROUND',
-  };
-
-  String get _setupSupportingText => switch (widget.mode) {
-    TimerMode.amrap => 'As many rounds and reps as possible',
-    TimerMode.forTime => 'Complete the workout as fast as possible',
-    TimerMode.tabata => '$_rounds rounds • work and rest intervals',
-    TimerMode.emom => '$_rounds rounds • repeat each interval',
   };
 
   String get _subtitle => switch (widget.mode) {

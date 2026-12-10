@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Quiet ink arc on the paper track — no elastic flourish.
+/// Quiet cyan arc on the slate track — no elastic flourish.
 class LoadingIndicator extends StatelessWidget {
   final Color? color;
   final double size;
@@ -22,7 +22,7 @@ class LoadingIndicator extends StatelessWidget {
         child: CircularProgressIndicator(
           strokeWidth: strokeWidth,
           valueColor: AlwaysStoppedAnimation<Color>(
-            color ?? Theme.of(context).colorScheme.onSurface,
+            color ?? Theme.of(context).colorScheme.primary,
           ),
         ),
       ),

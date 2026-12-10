@@ -12,9 +12,13 @@ void main() {
     expect(darkTheme.useMaterial3, isTrue);
     expect(lightTheme.brightness, Brightness.light);
     expect(darkTheme.brightness, Brightness.dark);
+    // Neo-Brutal keeps the emblem cyan as the primary in both schemes;
+    // the schemes differ through their surfaces instead.
+    expect(lightTheme.colorScheme.primary, const Color(0xFF00C8FF));
+    expect(darkTheme.colorScheme.primary, const Color(0xFF00C8FF));
     expect(
-      lightTheme.colorScheme.primary,
-      isNot(darkTheme.colorScheme.primary),
+      lightTheme.colorScheme.surfaceContainerLowest,
+      isNot(darkTheme.colorScheme.surfaceContainerLowest),
     );
     expect(lightTheme.extension<WorkoutColors>(), isNotNull);
     expect(darkTheme.extension<WorkoutColors>(), isNotNull);
