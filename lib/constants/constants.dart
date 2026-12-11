@@ -6,6 +6,12 @@ class AppTheme {
   static const Duration mediumAnimation = Duration(milliseconds: 150);
   static const Duration longAnimation = Duration(milliseconds: 200);
 
+  // Route transitions (DESIGN.md motion tokens): branch switches use the
+  // 200ms surface-enter curve; pushed detail routes enter on the same curve
+  // and exit faster (150ms) so the back action feels immediate.
+  static const Duration pageEnterDuration = Duration(milliseconds: 200);
+  static const Duration pageExitDuration = Duration(milliseconds: 150);
+
   // Spacing — strict 8px grid with a 4px micro-step.
   static const double spacing4 = 4.0;
   static const double spacing8 = 8.0;

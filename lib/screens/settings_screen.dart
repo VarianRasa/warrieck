@@ -16,8 +16,8 @@ import '../providers/workout_history_provider.dart';
 import '../providers/workout_provider.dart';
 import '../providers/workout_retention_provider.dart';
 import '../providers/sync_status_provider.dart';
-import '../services/backend_service.dart';
 import '../services/backup_service.dart';
+import '../services/backend_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/app_page_shell.dart';
 import '../main.dart' show notificationService, wakelockService;
@@ -35,7 +35,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _keepScreenOn = false;
   bool _soundEnabled = true;
   bool _vibrationEnabled = true;
+  // The screen renders from local preferences immediately; the remote
+  // settings round-trip runs in the background afterwards, so there is no
+  // blank buffering state waiting on the network.
   bool _loading = true;
+  bool _syncingRemoteSettings = false;
+  Object? _settingsLoadError;
 
   // State untuk expandable sections
   bool _showAppInfo = false;
@@ -45,6 +50,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    // Local values first (instant render), remote reconciliation after.
+    _loadLocalPrefs();
     _loadPrefs();
   }
 
@@ -72,6 +79,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
   }
 
+  /// Seeds the controls from the values already persisted on this device.
+  /// Called on the first frame so the page is fully rendered — switches,
+  /// theme control, everything — before any network work starts.
+  Future<void> _loadLocalPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _applySettingsValues(SettingsService.readValues(prefs));
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _settingsLoadError = error;
+      });
+    }
+  }
+
   Future<void> _applyLoadedSettingEffects() async {
     if (_keepScreenOn) {
       await wakelockService.enable();
@@ -91,37 +115,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _applyLoadedSettingEffects();
   }
 
+  /// Reconciles local settings with the remote copy. This runs in the
+  /// background after [_loadLocalPrefs] has already rendered the page; the
+  /// merge only re-applies values the sync actually changed, and the
+  /// wakelock/reminder side effects follow whichever values win.
   Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final backend = ref.read(backendServiceProvider);
-    await SettingsService.ensureUpdatedAt(prefs);
-    final remoteSettings = await backend.fetchSettings();
-    if (remoteSettings != null) {
-      await backend.synchronizeSettings(preferences: prefs);
-    } else {
-      final values = SettingsService.readValues(prefs);
-      final themeMode = _themeModeFromValues(values);
-      await backend.persistLocalSettings(
-        <String, dynamic>{
-          'dark_mode': themeMode == ThemeMode.dark,
-          'theme_mode': ThemeModeNotifier.themeModeToSetting(themeMode),
-          'reminder_enabled': values['reminder_enabled'] as bool? ?? false,
-          'reminder_hour': values['reminder_hour'] as int? ?? 7,
-          'reminder_minute': values['reminder_minute'] as int? ?? 0,
-          'keep_screen_on': values['keep_screen_on'] as bool? ?? false,
-          'sound_enabled': values['sound_enabled'] as bool? ?? true,
-          'vibration_enabled': values['vibration_enabled'] as bool? ?? true,
-        },
-        preferences: prefs,
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-      );
+    if (_syncingRemoteSettings) return;
+    setState(() => _syncingRemoteSettings = true);
+    var appliedEffects = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final backend = ref.read(syncBackendProvider);
+      await SettingsService.ensureUpdatedAt(prefs);
+      final remoteSettings = await backend.fetchSettings();
+      if (remoteSettings != null) {
+        await backend.synchronizeSettings(preferences: prefs);
+      } else {
+        final values = SettingsService.readValues(prefs);
+        final themeMode = _themeModeFromValues(values);
+        await backend.persistLocalSettings(
+          <String, dynamic>{
+            'dark_mode': themeMode == ThemeMode.dark,
+            'theme_mode': ThemeModeNotifier.themeModeToSetting(themeMode),
+            'reminder_enabled': values['reminder_enabled'] as bool? ?? false,
+            'reminder_hour': values['reminder_hour'] as int? ?? 7,
+            'reminder_minute': values['reminder_minute'] as int? ?? 0,
+            'keep_screen_on': values['keep_screen_on'] as bool? ?? false,
+            'sound_enabled': values['sound_enabled'] as bool? ?? true,
+            'vibration_enabled': values['vibration_enabled'] as bool? ?? true,
+          },
+          preferences: prefs,
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        );
+      }
+      if (!mounted) return;
+      appliedEffects = true;
+      _applySettingsValues(SettingsService.readValues(prefs));
+      await _applyLoadedSettingEffects();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _settingsLoadError = error);
+      if (!appliedEffects && _loading) {
+        // Nothing was applied yet: fall back to whatever is stored locally
+        // so toggles still work offline instead of spinning forever.
+        setState(() => _loading = false);
+      }
+    } finally {
+      if (mounted) setState(() => _syncingRemoteSettings = false);
     }
-    if (!mounted) {
-      return;
-    }
-
-    _applySettingsValues(SettingsService.readValues(prefs));
-    await _applyLoadedSettingEffects();
   }
 
   Future<void> _saveThemeMode(ThemeMode mode) async {
@@ -134,7 +175,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _saveReminderPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    await ref.read(backendServiceProvider).persistLocalSettings({
+    await ref.read(syncBackendProvider).persistLocalSettings({
       'reminder_enabled': _reminderEnabled,
       'reminder_hour': _reminderTime.hour,
       'reminder_minute': _reminderTime.minute,
@@ -426,7 +467,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final previous = _soundEnabled;
     setState(() => _soundEnabled = value);
     try {
-      await ref.read(backendServiceProvider).persistLocalSettings({
+      await ref.read(syncBackendProvider).persistLocalSettings({
         'sound_enabled': value,
       });
     } on Object catch (error) {
@@ -440,7 +481,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final previous = _vibrationEnabled;
     setState(() => _vibrationEnabled = value);
     try {
-      await ref.read(backendServiceProvider).persistLocalSettings({
+      await ref.read(syncBackendProvider).persistLocalSettings({
         'vibration_enabled': value,
       });
     } on Object catch (error) {
@@ -462,7 +503,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } else {
       await wakelockService.disable();
     }
-    await ref.read(backendServiceProvider).persistLocalSettings({
+    await ref.read(syncBackendProvider).persistLocalSettings({
       'keep_screen_on': value,
     });
   }
@@ -549,6 +590,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           'Configure timer audio cues, screen wake lock, reminders, and local backup.',
       // The version tag sits at the top-right of the Figma header band.
       actions: [
+        if (_syncingRemoteSettings)
+          const Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: AppTheme.spacing8,
+              end: AppTheme.spacing8,
+            ),
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: AppTheme.spacing8),
           child: Text(
@@ -562,9 +615,53 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(width: AppTheme.spacing8),
       ],
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : AppPageShell(
+      // Local values render on the first frame; the full-screen spinner is
+      // gone. This brief inline note only appears if even the local read
+      // failed, with a retry that re-runs the local seed and the sync.
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_settingsLoadError != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(
+                AppTheme.pagePaddingCompact,
+                AppTheme.spacing16,
+                AppTheme.pagePaddingCompact,
+                0,
+              ),
+              padding: const EdgeInsets.all(AppTheme.spacing16),
+              decoration: BoxDecoration(
+                color: colorScheme.errorContainer,
+                border: Border.all(
+                  color: colorScheme.error,
+                  width: AppTheme.borderWidth,
+                ),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Pengaturan lokal gagal dimuat: $_settingsLoadError',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppTheme.spacing8),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _settingsLoadError = null);
+                      _loadLocalPrefs();
+                      _loadPrefs();
+                    },
+                    child: const Text('Coba lagi'),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: AppPageShell(
               maxWidth: AppTheme.pageMaxWidth,
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -591,6 +688,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 },
               ),
             ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -943,22 +1043,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required ValueChanged<bool> onExpansionChanged,
     required Widget child,
   }) {
-    return ExpansionTile(
-      initiallyExpanded: initiallyExpanded,
-      onExpansionChanged: onExpansionChanged,
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsetsDirectional.only(
-        bottom: AppTheme.spacing16,
-        end: AppTheme.spacing8,
+    // The tile sits inside a decorated NeoPanel; the transparent Material
+    // gives ListTile/ExpansionTile ink a surface to paint on instead of
+    // being hidden under the panel's background (debug assertion).
+    return Material(
+      type: MaterialType.transparency,
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        onExpansionChanged: onExpansionChanged,
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsetsDirectional.only(
+          bottom: AppTheme.spacing16,
+          end: AppTheme.spacing8,
+        ),
+        title: Text(title),
+        trailing: Transform.scale(
+          scaleX: Directionality.of(context) == TextDirection.rtl ? -1 : 1,
+          child: const Icon(Icons.chevron_right),
+        ),
+        children: [
+          Align(alignment: AlignmentDirectional.centerStart, child: child),
+        ],
       ),
-      title: Text(title),
-      trailing: Transform.scale(
-        scaleX: Directionality.of(context) == TextDirection.rtl ? -1 : 1,
-        child: const Icon(Icons.chevron_right),
-      ),
-      children: [
-        Align(alignment: AlignmentDirectional.centerStart, child: child),
-      ],
     );
   }
 }

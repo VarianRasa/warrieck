@@ -17,6 +17,14 @@ import '../services/workout_statistics_service.dart';
 ///
 /// [framed] is retained for API compatibility: the new world has no inset
 /// sheet, so both values render the same flat region.
+///
+/// In the routed app the rail/bottom bar live in [NeoShell], which the
+/// router installs once around every branch so switching sections never
+/// rebuilds or fades the chrome. A screen's [NeoScaffold] then renders only
+/// its workspace (header band + body). Screens pumped outside the router
+/// (widget tests, dialogs pushed with `Navigator.push`) have no shell above
+/// them, so [NeoScaffold] falls back to owning the full frame — rail/bottom
+/// bar included — exactly as before.
 
 class NeoScaffold extends StatelessWidget {
   final Widget body;
@@ -65,6 +73,12 @@ class NeoScaffold extends StatelessWidget {
       workspace = Scaffold(body: body);
     }
 
+    // Inside the routed shell the persistent chrome already wraps this
+    // workspace; rendering another rail/bar here would duplicate it and
+    // make every navigation rebuild the navigation itself.
+    if (NeoShellScope.of(context) != null) {
+      return workspace;
+    }
     if (!showRail) {
       return _NeoBottomNav(child: workspace);
     }
@@ -73,6 +87,76 @@ class NeoScaffold extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _NavigationRail(collapsed: collapsed),
+          Expanded(child: workspace),
+        ],
+      ),
+    );
+  }
+}
+
+/// Marks the subtree owned by the persistent [NeoShell]. [NeoScaffold]
+/// checks it to avoid rendering a second navigation chrome.
+class NeoShellScope extends InheritedWidget {
+  const NeoShellScope({super.key, required super.child});
+
+  static NeoShellScope? of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<NeoShellScope>();
+  }
+
+  @override
+  bool updateShouldNotify(NeoShellScope oldWidget) => false;
+}
+
+const _railDestinations = <({IconData icon, String label, String path})>[
+  (icon: Icons.grid_view_rounded, label: 'Dashboard', path: '/'),
+  (icon: Icons.timer_outlined, label: 'Interval Timer', path: '/tabata-setup'),
+  (icon: Icons.history_rounded, label: 'Workout History', path: '/history'),
+  (icon: Icons.settings_outlined, label: 'Settings', path: '/settings'),
+];
+
+/// The persistent navigation shell installed by the router around every
+/// branch: left rail (or bottom bar on compact widths) beside the active
+/// branch navigator. Because the shell is built once and only the branch
+/// content swaps, section switches animate just the workspace — the rail,
+/// brand, and streak footer stay perfectly still.
+class NeoShell extends StatelessWidget {
+  final StatefulNavigationShell navigationShell;
+
+  const NeoShell({super.key, required this.navigationShell});
+
+  void _goBranch(int index) {
+    navigationShell.goBranch(
+      index,
+      // Tapping the active section again returns its branch to its root.
+      initialLocation: index == navigationShell.currentIndex,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final bool showRail = width >= AppTheme.railCollapsedBreakpoint;
+    final bool collapsed = showRail && width < AppTheme.railBreakpoint;
+    final workspace = NeoShellScope(child: navigationShell);
+
+    if (!showRail) {
+      return Scaffold(
+        body: workspace,
+        bottomNavigationBar: _NeoBottomNavBar(
+          currentIndex: navigationShell.currentIndex,
+          onDestinationSelected: _goBranch,
+        ),
+      );
+    }
+    return Scaffold(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _NavigationRail(
+            collapsed: collapsed,
+            activeIndex: navigationShell.currentIndex,
+            onDestinationSelected: _goBranch,
+          ),
           Expanded(child: workspace),
         ],
       ),
@@ -203,8 +287,9 @@ class TimerPageShell extends StatelessWidget {
 }
 
 /// Persistent left rail from the Figma frames: brand mark, four section
-/// links, and a streak status footer. Active state follows the current
-/// GoRouter location; sections use `go` so the back stack stays flat.
+/// links, and a streak status footer. The active segment follows the shell
+/// branch; outside the router (standalone [NeoScaffold] fallback) it falls
+/// back to the current GoRouter location when one exists.
 String? _routerPath(BuildContext context) {
   try {
     return GoRouterState.of(context).uri.path;
@@ -218,33 +303,33 @@ String? _routerPath(BuildContext context) {
 class _NavigationRail extends ConsumerWidget {
   final bool collapsed;
 
-  const _NavigationRail({required this.collapsed});
+  /// Active branch index when hosted by [NeoShell]; null in the fallback
+  /// frame, where the active segment is derived from the router location.
+  final int? activeIndex;
 
-  static const _destinations = <({IconData icon, String label, String path})>[
-    (icon: Icons.grid_view_rounded, label: 'Dashboard', path: '/'),
-    (
-      icon: Icons.timer_outlined,
-      label: 'Interval Timer',
-      path: '/tabata-setup',
-    ),
-    (icon: Icons.history_rounded, label: 'Workout History', path: '/history'),
-    (icon: Icons.settings_outlined, label: 'Settings', path: '/settings'),
-  ];
+  final ValueChanged<int>? onDestinationSelected;
 
-  String _activePath(BuildContext context) {
+  const _NavigationRail({
+    required this.collapsed,
+    this.activeIndex,
+    this.onDestinationSelected,
+  });
+
+  int _activeIndex(BuildContext context) {
+    if (activeIndex != null) return activeIndex!;
     final location = _routerPath(context) ?? '/';
-    if (location.startsWith('/history')) return '/history';
-    if (location.startsWith('/settings')) return '/settings';
+    if (location.startsWith('/history')) return 2;
+    if (location.startsWith('/settings')) return 3;
     if (location.contains('-setup') || location.startsWith('/workout-timer')) {
-      return '/tabata-setup';
+      return 1;
     }
-    return '/';
+    return 0;
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final active = _activePath(context);
+    final active = _activeIndex(context);
     final history = ref.watch(workoutHistoryProvider);
     final stats = history.maybeWhen(
       data: (entries) => WorkoutStatisticsService.calculate(entries),
@@ -276,15 +361,19 @@ class _NavigationRail extends ConsumerWidget {
             children: [
               _RailBrand(collapsed: collapsed),
               const SizedBox(height: AppTheme.spacing32),
-              for (final dest in _destinations)
+              for (var index = 0; index < _railDestinations.length; index++)
                 _RailLink(
-                  icon: dest.icon,
-                  label: dest.label,
+                  icon: _railDestinations[index].icon,
+                  label: _railDestinations[index].label,
                   collapsed: collapsed,
-                  active: active == dest.path,
+                  active: active == index,
                   onTap: () {
-                    if ((_routerPath(context) ?? '/') != dest.path) {
-                      context.go(dest.path);
+                    final onDestinationSelected = this.onDestinationSelected;
+                    if (onDestinationSelected != null) {
+                      onDestinationSelected(index);
+                    } else if ((_routerPath(context) ?? '/') !=
+                        _railDestinations[index].path) {
+                      context.go(_railDestinations[index].path);
                     }
                   },
                 ),
@@ -408,29 +497,45 @@ class _RailLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final foreground = active
         ? scheme.onPrimaryContainer
         : scheme.onSurfaceVariant;
     final background = active ? scheme.primaryContainer : Colors.transparent;
-    final content = collapsed
-        ? Icon(icon, size: 22, color: active ? scheme.primary : foreground)
-        : Row(
-            children: [
-              Icon(icon, size: 16, color: foreground),
-              const SizedBox(width: AppTheme.spacing8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w600,
+    // The active block sweeps in on the DESIGN.md state-change token
+    // (100ms ease-out) instead of snapping; reduced motion keeps the color
+    // change but drops the sweep.
+    final content = AnimatedDefaultTextStyle(
+      duration: reduceMotion ? Duration.zero : AppTheme.shortAnimation,
+      curve: Curves.easeOut,
+      style: theme.textTheme.labelLarge!.copyWith(
+        color: foreground,
+        fontWeight: FontWeight.w600,
+      ),
+      child: collapsed
+          ? Icon(
+              icon,
+              size: 22,
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+            )
+          : Row(
+              children: [
+                Icon(icon, size: 16, color: foreground),
+                const SizedBox(width: AppTheme.spacing8),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
+              ],
+            ),
+    );
     final link = Semantics(
       button: true,
       selected: active,
@@ -439,7 +544,9 @@ class _RailLink extends StatelessWidget {
       label: collapsed ? label : null,
       child: InkWell(
         onTap: onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: reduceMotion ? Duration.zero : AppTheme.shortAnimation,
+          curve: Curves.easeOut,
           width: double.infinity,
           constraints: const BoxConstraints(minHeight: 44),
           padding: EdgeInsets.symmetric(
@@ -461,8 +568,58 @@ class _RailLink extends StatelessWidget {
   }
 }
 
-/// Bottom navigation for compact screens (below the rail breakpoint):
+/// Bottom navigation bar for compact screens (below the rail breakpoint):
 /// Dashboard, Interval Timer, Workout History, Settings.
+class _NeoBottomNavBar extends StatelessWidget {
+  final int currentIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  const _NeoBottomNavBar({
+    required this.currentIndex,
+    required this.onDestinationSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: scheme.outlineVariant,
+            width: AppTheme.hairlineWidth,
+          ),
+        ),
+      ),
+      child: NavigationBar(
+        selectedIndex: currentIndex,
+        onDestinationSelected: onDestinationSelected,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.grid_view_rounded),
+            label: 'Dashboard',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.timer_outlined),
+            label: 'Interval Timer',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.history_rounded),
+            label: 'History',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            label: 'Settings',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fallback bottom navigation used by a standalone [NeoScaffold] rendered
+/// outside the routed shell: derives the active destination from the
+/// current GoRouter location when one exists.
 class _NeoBottomNav extends StatelessWidget {
   final Widget child;
 
@@ -470,7 +627,6 @@ class _NeoBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final location = _routerPath(context) ?? '/';
     int index = 0;
     if (location.startsWith('/history')) {
@@ -484,40 +640,12 @@ class _NeoBottomNav extends StatelessWidget {
 
     return Scaffold(
       body: child,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: scheme.outlineVariant,
-              width: AppTheme.hairlineWidth,
-            ),
-          ),
-        ),
-        child: NavigationBar(
-          selectedIndex: index,
-          onDestinationSelected: (value) {
-            const paths = ['/', '/tabata-setup', '/history', '/settings'];
-            if (paths[value] != location) context.go(paths[value]);
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.grid_view_rounded),
-              label: 'Dashboard',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.timer_outlined),
-              label: 'Interval Timer',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_rounded),
-              label: 'History',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              label: 'Settings',
-            ),
-          ],
-        ),
+      bottomNavigationBar: _NeoBottomNavBar(
+        currentIndex: index,
+        onDestinationSelected: (value) {
+          const paths = ['/', '/tabata-setup', '/history', '/settings'];
+          if (paths[value] != location) context.go(paths[value]);
+        },
       ),
     );
   }

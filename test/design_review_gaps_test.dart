@@ -524,12 +524,20 @@ void main() {
     testWidgets('transitions animate when reduce motion is off', (
       tester,
     ) async {
+      // The slide route transition is now a fade carrying a short settle:
+      // the outermost widget is the FadeTransition, with the SlideTransition
+      // as its child. Either way it must animate when motion is allowed.
       final widget = await captureTransition(
         tester,
         disableAnimations: false,
         slide: true,
       );
-      expect(widget, isA<SlideTransition>());
+      expect(widget, isA<FadeTransition>());
+      expect(
+        (widget as FadeTransition).child,
+        isA<SlideTransition>(),
+        reason: 'the pushed-detail settle still carries the slide',
+      );
     });
   });
 }

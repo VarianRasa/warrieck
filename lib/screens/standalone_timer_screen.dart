@@ -500,11 +500,20 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
   /// Mode switcher from the Figma studio header: TABATA / AMRAP / FOR TIME /
   /// EMOM segments, active segment filled cyan. Navigates between the
   /// per-mode setup routes so each mode keeps its own screen instance.
+  ///
+  /// The cyan fill is a single sliding indicator shared by all segments: it
+  /// glides to the selected mode on the DESIGN.md state-change token
+  /// (100ms ease-out) instead of snapping, and each label cross-fades its
+  /// color with it. Under reduced motion the indicator is already in place
+  /// and only the color change remains.
   Widget _buildModeTabs(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final modes = TimerMode.values;
+    final activeIndex = modes.indexOf(widget.mode);
     final segments = <Widget>[];
-    for (final mode in TimerMode.values) {
+    for (final mode in modes) {
       final isActive = mode == widget.mode;
       segments.add(
         Semantics(
@@ -524,17 +533,27 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
                 horizontal: AppTheme.spacing16,
                 vertical: AppTheme.spacing8,
               ),
-              decoration: BoxDecoration(
-                color: isActive ? scheme.primary : Colors.transparent,
-              ),
-              child: Text(
-                _modeLabels[mode]!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
+              child: AnimatedDefaultTextStyle(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : AppTheme.shortAnimation,
+                curve: Curves.easeOut,
+                style: theme.textTheme.labelMedium!.copyWith(
                   color: isActive ? scheme.onPrimary : scheme.onSurfaceVariant,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.5,
+                ),
+                child: Text(
+                  _modeLabels[mode]!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: isActive
+                        ? scheme.onPrimary
+                        : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
             ),
@@ -559,8 +578,30 @@ class _StandaloneTimerScreenState extends ConsumerState<StandaloneTimerScreen>
       // Segments share the available width instead of FittedBox: labels
       // keep their size (ellipsis only at extreme scales) and every mode
       // stays visible and tappable without scrolling the strip.
-      child: Row(
-        children: [for (final segment in segments) Expanded(child: segment)],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final segmentWidth = constraints.maxWidth / modes.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : AppTheme.shortAnimation,
+                curve: Curves.easeOut,
+                left: segmentWidth * activeIndex,
+                top: 0,
+                bottom: 0,
+                width: segmentWidth,
+                child: ColoredBox(color: scheme.primary),
+              ),
+              Row(
+                children: [
+                  for (final segment in segments) Expanded(child: segment),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
