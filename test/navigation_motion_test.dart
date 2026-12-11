@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:warrieck/main.dart';
 import 'package:warrieck/providers/sync_status_provider.dart';
+import 'package:warrieck/providers/theme_provider.dart';
 import 'package:warrieck/models/saved_timer.dart';
 import 'package:warrieck/models/workout.dart';
 import 'package:warrieck/models/workout_history.dart';
@@ -26,10 +27,14 @@ import 'package:warrieck/widgets/app_page_shell.dart';
 // - Settings renders from local preferences before the remote sync lands.
 
 class _FakeSyncBackend implements SyncBackend {
-  _FakeSyncBackend({Completer<Map<String, dynamic>?>? settingsGate})
-    : _settingsGate = settingsGate;
+  _FakeSyncBackend({
+    Completer<Map<String, dynamic>?>? settingsGate,
+    Completer<void>? persistGate,
+  }) : _settingsGate = settingsGate,
+       _persistGate = persistGate;
 
   final Completer<Map<String, dynamic>?>? _settingsGate;
+  final Completer<void>? _persistGate;
 
   @override
   bool get isAvailable => false;
@@ -60,6 +65,8 @@ class _FakeSyncBackend implements SyncBackend {
     SharedPreferences? preferences,
     DateTime? updatedAt,
   }) async {
+    final gate = _persistGate;
+    if (gate != null) await gate.future;
     // Mirror the real backend's local write so toggles stay consistent.
     final prefs = preferences ?? await SharedPreferences.getInstance();
     for (final entry in values.entries) {
@@ -343,6 +350,79 @@ void main() {
       await capture(slide: false, reduce: true),
       isNot(isA<FadeTransition>()),
     );
+  });
+
+  testWidgets('theme switch applies instantly and keeps the route', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final persistGate = Completer<void>();
+    addTearDown(() {
+      if (!persistGate.isCompleted) persistGate.complete();
+    });
+    late ProviderContainer container;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          syncBackendProvider.overrideWithValue(
+            _FakeSyncBackend(persistGate: persistGate),
+          ),
+          syncStatusProvider.overrideWith(
+            (ref) => SyncStatusNotifier(
+              ref.read(syncBackendProvider),
+              autoRefresh: false,
+            ),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MyApp();
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Go to Settings through the persistent shell.
+    await tester.tap(find.text('Settings').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('App Theme'), findsOneWidget);
+
+    // The persist hangs on the gate (simulating the remote round-trip),
+    // yet the theme must already have switched.
+    final switchFuture = container
+        .read(themeModeProvider.notifier)
+        .setThemeMode(ThemeMode.light);
+    // Release the gate whenever the test framework wants to drain it.
+    addTearDown(() {});
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration.zero);
+    });
+    expect(
+      container.read(themeModeProvider),
+      ThemeMode.light,
+      reason: 'theme applies immediately, before persisting finishes',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('App Theme'), findsOneWidget);
+    expect(
+      find.text('Settings'),
+      findsWidgets,
+      reason: 'still on the Settings page after the theme switch',
+    );
+    expect(tester.takeException(), isNull);
+
+    persistGate.complete();
+    await switchFuture;
+    await tester.pump();
+    expect(find.text('App Theme'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

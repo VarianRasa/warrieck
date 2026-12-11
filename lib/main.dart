@@ -185,11 +185,131 @@ Future<void> _handleLaunchPayload() async {
   }
 }
 
-class MyApp extends ConsumerWidget {
+class MyApp extends ConsumerStatefulWidget {
   const MyApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends ConsumerState<MyApp> {
+  // Created once for the app's lifetime. Rebuilding the GoRouter on every
+  // theme change would reset navigation to the initial location, throwing
+  // the user back to the dashboard whenever they switched themes.
+  late final GoRouter _router = GoRouter(
+    navigatorKey: navigatorKey,
+    initialLocation: '/',
+    // The four rail sections are shell branches: the persistent
+    // [NeoShell] chrome is built once and survives every switch, while
+    // each branch keeps its own navigator (and scroll/state) alive in
+    // an IndexedStack switched with a calm workspace fade. Detail and
+    // form routes are pushed inside their branch so they slide in over
+    // the section they belong to and pop back to it.
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            NeoShell(navigationShell: navigationShell),
+        branches: [
+          // Dashboard — routines home; detail/form routes push here.
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/',
+                pageBuilder: (context, state) =>
+                    _fadePage(state, const MyExercisesScreen()),
+                routes: [
+                  GoRoute(
+                    path: 'add-workout',
+                    pageBuilder: (context, state) => _slidePage(
+                      state,
+                      AddWorkoutScreen(workoutToEdit: state.extra as Workout?),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'workout-detail/:id',
+                    pageBuilder: (context, state) => _slidePage(
+                      state,
+                      WorkoutDetailScreen(
+                        workoutId: state.pathParameters['id'] ?? '',
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'workout-timer',
+                    pageBuilder: (context, state) => _slidePage(
+                      state,
+                      WorkoutTimerScreen(
+                        workoutId: state.uri.queryParameters['id'],
+                        initialDuration: int.tryParse(
+                          state.uri.queryParameters['duration'] ?? '0',
+                        ),
+                        type: state.uri.queryParameters['type'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // Interval Timer — all four modes in ONE branch so switching
+          // formats cross-fades in place instead of sliding full-width.
+          StatefulShellBranch(
+            routes: [
+              _timerModeRoute(
+                path: '/amrap-setup',
+                mode: TimerMode.amrap,
+                savedTimerType: 'amrap',
+              ),
+              _timerModeRoute(
+                path: '/for-time-setup',
+                mode: TimerMode.forTime,
+                savedTimerType: 'for_time',
+              ),
+              _timerModeRoute(
+                path: '/tabata-setup',
+                mode: TimerMode.tabata,
+                savedTimerType: 'tabata',
+              ),
+              _timerModeRoute(
+                path: '/emom-setup',
+                mode: TimerMode.emom,
+                savedTimerType: 'emom',
+              ),
+            ],
+          ),
+          // Workout History.
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/history',
+                pageBuilder: (context, state) =>
+                    _fadePage(state, const WorkoutHistoryScreen()),
+              ),
+            ],
+          ),
+          // Settings.
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/settings',
+                pageBuilder: (context, state) =>
+                    _fadePage(state, const SettingsScreen()),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
@@ -198,113 +318,7 @@ class MyApp extends ConsumerWidget {
       theme: AppThemeData.light(),
       darkTheme: AppThemeData.dark(),
       themeMode: themeMode,
-      routerConfig: GoRouter(
-        navigatorKey: navigatorKey,
-        initialLocation: '/',
-        // The four rail sections are shell branches: the persistent
-        // [NeoShell] chrome is built once and survives every switch, while
-        // each branch keeps its own navigator (and scroll/state) alive in
-        // an IndexedStack switched with a calm workspace fade. Detail and
-        // form routes are pushed inside their branch so they slide in over
-        // the section they belong to and pop back to it.
-        routes: [
-          StatefulShellRoute.indexedStack(
-            builder: (context, state, navigationShell) =>
-                NeoShell(navigationShell: navigationShell),
-            branches: [
-              // Dashboard — routines home; detail/form routes push here.
-              StatefulShellBranch(
-                routes: [
-                  GoRoute(
-                    path: '/',
-                    pageBuilder: (context, state) =>
-                        _fadePage(state, const MyExercisesScreen()),
-                    routes: [
-                      GoRoute(
-                        path: 'add-workout',
-                        pageBuilder: (context, state) => _slidePage(
-                          state,
-                          AddWorkoutScreen(
-                            workoutToEdit: state.extra as Workout?,
-                          ),
-                        ),
-                      ),
-                      GoRoute(
-                        path: 'workout-detail/:id',
-                        pageBuilder: (context, state) => _slidePage(
-                          state,
-                          WorkoutDetailScreen(
-                            workoutId: state.pathParameters['id'] ?? '',
-                          ),
-                        ),
-                      ),
-                      GoRoute(
-                        path: 'workout-timer',
-                        pageBuilder: (context, state) => _slidePage(
-                          state,
-                          WorkoutTimerScreen(
-                            workoutId: state.uri.queryParameters['id'],
-                            initialDuration: int.tryParse(
-                              state.uri.queryParameters['duration'] ?? '0',
-                            ),
-                            type: state.uri.queryParameters['type'],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              // Interval Timer — all four modes in ONE branch so switching
-              // formats cross-fades in place instead of sliding full-width.
-              StatefulShellBranch(
-                routes: [
-                  _timerModeRoute(
-                    path: '/amrap-setup',
-                    mode: TimerMode.amrap,
-                    savedTimerType: 'amrap',
-                  ),
-                  _timerModeRoute(
-                    path: '/for-time-setup',
-                    mode: TimerMode.forTime,
-                    savedTimerType: 'for_time',
-                  ),
-                  _timerModeRoute(
-                    path: '/tabata-setup',
-                    mode: TimerMode.tabata,
-                    savedTimerType: 'tabata',
-                  ),
-                  _timerModeRoute(
-                    path: '/emom-setup',
-                    mode: TimerMode.emom,
-                    savedTimerType: 'emom',
-                  ),
-                ],
-              ),
-              // Workout History.
-              StatefulShellBranch(
-                routes: [
-                  GoRoute(
-                    path: '/history',
-                    pageBuilder: (context, state) =>
-                        _fadePage(state, const WorkoutHistoryScreen()),
-                  ),
-                ],
-              ),
-              // Settings.
-              StatefulShellBranch(
-                routes: [
-                  GoRoute(
-                    path: '/settings',
-                    pageBuilder: (context, state) =>
-                        _fadePage(state, const SettingsScreen()),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
+      routerConfig: _router,
     );
   }
 }
